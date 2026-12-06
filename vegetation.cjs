@@ -1,6 +1,6 @@
 const fs=require('fs'),path=require('path');
-const [base,out]=process.argv.slice(2);
-if(!base||!out) throw Error('Usage: node vegetation.cjs extracted-level output-directory');
+const [base,out,habitats]=process.argv.slice(2);
+if(!base||!out) throw Error('Usage: node vegetation.cjs extracted-level output-directory [habitats.geojson]');
 const read=p=>fs.readFileSync(path.join(base,p),'utf8');
 const write=(p,data)=>{const f=path.join(out,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,data)};
 const rows=s=>s.trim()?s.trim().split(/\r?\n/).map(JSON.parse):[];
@@ -33,10 +33,29 @@ function hash(x,y){let z=(Math.imul(Math.round(x*10),73856093)^Math.imul(Math.ro
 const forestDir=path.join(base,'forest'),forest=new Map();
 let removedRoad=0,removedBuilding=0,addedTrees=0,understory=0,nearMapped=0;
 function nearbyTree(x,y){return tgrid.at(x,y).some(p=>Math.hypot(p[0]-x,p[1]-y)<4.5)}
+function nearTree(x,y,r){for(let i=Math.floor((x-r)/gridSize);i<=Math.floor((x+r)/gridSize);i++)for(let j=Math.floor((y-r)/gridSize);j<=Math.floor((y+r)/gridSize);j++){for(const [px,py] of tgrid.cells.get(tgrid.key(i,j))||[]){if(Math.hypot(px-x,py-y)<r)return true}}return false}
+function inRing(ring,x,y){let ins=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const [a,b]=ring[i],[c,d]=ring[j];if((b>y)!==(d>y)&&x<(c-a)*(y-b)/(d-b)+a)ins=!ins}return ins}
 function addTree(x,y){tgrid.insert(x-4.6,y-4.6,x+4.6,y+4.6,[x,y])}
 for(const file of fs.readdirSync(forestDir)){const type=file.replace('.forest4.json','');const wood=!/fern|grass|bush|shrub|rock|stump|clump/i.test(type);
 const kept=[];for(const o of rows(read('forest/'+file))){const [x,y]=o.pos;if(inRoad(x,y,wood?.65:.08)){removedRoad++;continue}if(inBuilding(x,y)){removedBuilding++;continue}if(/fern/i.test(type)&&hash(x,y)<.25){understory++;continue}if(wood)addTree(x,y);kept.push(o)}
 forest.set(type,kept);}
+let addedWoodland=0;
+if(habitats){
+ const woodland=JSON.parse(fs.readFileSync(habitats,'utf8')).features.filter(f=>f.properties?.HabCodes==='DWOOD'&&f.geometry?.type==='Polygon');
+ const types=[...forest.keys()].filter(t=>/oak_forest|beech|oak_large/i.test(t));
+ if(!types.length)throw Error('No woodland tree types in the export');
+ for(const f of woodland){
+  const ring=f.geometry.coordinates[0].map(p=>xy({lng:p[0],lat:p[1]})),xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]);
+  for(let x=Math.ceil((Math.min(...xs)-4)/14)*14;x<=Math.max(...xs)+4;x+=14)for(let y=Math.ceil((Math.min(...ys)-4)/14)*14;y<=Math.max(...ys)+4;y+=14){
+   const jx=x+(hash(x,y)-.5)*8,jy=y+(hash(y+53,x-17)-.5)*8;
+   if(Math.max(Math.abs(jx),Math.abs(jy))>4085||!inRing(ring,jx,jy))continue;
+   if(inRoad(jx,jy,.65)||inBuilding(jx,jy)||nearTree(jx,jy,9))continue;
+   const type=forest.has('mapng_tree_tree_oak_forest_a')?'mapng_tree_tree_oak_forest_a':types[Math.floor(hash(jx+3,jy-9)*types.length)];
+   const rot=hash(jx,jy)*Math.PI*2,c=round(Math.cos(rot),6),s=round(Math.sin(rot),6),scale=round(.7+.3*hash(jy+37,jx-52),4);
+   forest.get(type).push({ctxid:0,pos:[round(jx),round(jy),round(ground(jx,jy))],rotationMatrix:[c,s,0,-s,c,0,0,0,1],scale,type});addTree(jx,jy);addedWoodland++;
+  }
+ }
+}
 for(const f of features){if(f.tags?.natural!=='tree'||f.geometry.length!==1)continue;const [x,y]=xy(f.geometry[0]);if(Math.max(Math.abs(x),Math.abs(y))>4085||inBuilding(x,y)||inRoad(x,y,.85))continue;
 if(nearbyTree(x,y)){nearMapped++;continue}const h=hash(x,y);const names=(f.tags.species||'')+' '+(f.tags.genus||'');const conifer=/pinus|picea|abies|cedrus/i.test(names)||f.tags.leaf_type==='needleleaved';let type=conifer?'mapng_tree_scots_pine':/fagus/i.test(names)?'mapng_tree_tree_beech_large_b':/quercus/i.test(names)?'mapng_tree_tree_oak_sml_a':h<.45?'mapng_tree_tree_oak_sml_a':h<.78?'mapng_tree_tree_beech_small_c':'mapng_tree_tree_aspen_small_c';if(!forest.has(type))throw Error(type);
 const rot=h*Math.PI*2,c=round(Math.cos(rot),6),s=round(Math.sin(rot),6);const scale=round(.72+.32*hash(y+37,x-52),4);
@@ -52,4 +71,4 @@ sp.position=[round(x-dy*width/4),round(y+dx*width/4),round(z+0.48)];
 sp.rotationMatrix=[-dy,dx,0,-dx,-dy,0,0,0,1].map(n=>round(n,7));
 sp.radius=1;
 write(spawnFile,spawns.map(s=>JSON.stringify(s)).join('\n')+'\n');
-console.log({removedRoad,removedBuilding,understory,addedTrees,nearMapped,spawn:sp.position});
+console.log({removedRoad,removedBuilding,understory,addedTrees,addedWoodland,nearMapped,spawn:sp.position});

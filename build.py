@@ -171,6 +171,7 @@ def make_placements(z):
 
 
 def build(src,dest,ttf=None):
+    ttf=ttf or (Path(__file__).with_name("fonts")/"DejaVuSans-Bold.ttf")
     if src.resolve()==dest.resolve() or dest.exists():
         raise ValueError("Choose a new output ZIP so the original stays available")
     with TemporaryDirectory(dir=dest.parent) as temp, ZipFile(src) as original:

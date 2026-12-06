@@ -1,0 +1,23 @@
+{
+  "includeTrees": true,
+  "forestDensity": "normal",
+  "includeBuildings": true,
+  "includeWater": true,
+  "includeBridges": true,
+  "includeTunnels": true,
+  "includeRocks": false,
+  "includeSidewalks": true,
+  "sidewalkStyle": "mesh",
+  "curbHeight": "standard",
+  "roadType": "decal",
+  "roadSurface": "decal",
+  "baseTexture": "hybrid",
+  "includeBackdrop": false,
+  "safeCaps": true,
+  "bundleOsm": true,
+  "shapeTerrain": true,
+  "shapeRoads": true,
+  "shapeBridges": true,
+  "shapeOverpasses": true,
+  "shapeTunnels": true
+}

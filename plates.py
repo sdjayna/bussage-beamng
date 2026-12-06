@@ -1,11 +1,13 @@
 """Original double-sided enamel-style street plate and steel posts for BeamNG."""
 from io import BytesIO
+from pathlib import Path
 from xml.sax.saxutils import escape
 from PIL import Image, ImageDraw, ImageFont
 
 
 def font(size, supplied=None):
-    for candidate in (supplied, "DejaVuSans-Bold.ttf", "arialbd.ttf"):
+    bundled = Path(__file__).with_name("fonts") / "DejaVuSans-Bold.ttf"
+    for candidate in (supplied, str(bundled), "DejaVuSans-Bold.ttf", "arialbd.ttf"):
         if candidate:
             try:
                 return ImageFont.truetype(candidate, size)

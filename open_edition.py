@@ -10,6 +10,7 @@ import struct
 from zipfile import ZipFile, ZIP_DEFLATED
 from PIL import Image, ImageDraw
 from build import LEVEL, lines
+from habitats import GROUND, grid_rings
 from plates import png
 
 ROOT=Path(__file__).resolve().parent
@@ -18,7 +19,7 @@ META="mod_info/bussage_open/"
 CATEGORIES={"buildings","sidewalks","bridges","railways","tunnels","power_lines"}
 SIGN_DIRS=("art/street_name_plates/","art/uk_traffic_signs/")
 TAGS=set("highway name ref natural landuse building height building:levels roof:shape roof:colour building:colour width lanes water waterway bridge tunnel railway surface leisure leaf_type maxspeed junction oneway barrier".split())
-PALETTE=[(136,145,104),(121,144,93),(143,124,92),(174,163,125),(121,122,110),(84,84,78),(140,134,116),(159,152,136),(150,150,103),(140,157,105)]
+PALETTE=[(136,145,104),(121,144,93),(143,124,92),(104,112,80),(170,166,120),(84,84,78),(150,142,96),(159,152,136),(150,150,103),(140,157,105)]
 def enc(obj):
     return json.dumps(obj,separators=(",",":"),ensure_ascii=False).encode()
 def rows(items):
@@ -70,7 +71,31 @@ def build(source,target):
             i=min(n-1,max(0,int(x)));j=min(n-1,max(0,int(y)))
             return -1.2+struct.unpack_from("<H",ground,2*(j*n+i))[0]*232/65535
         layer=Image.new("L",(n,n),1);draw=ImageDraw.Draw(layer)
+        woodland=[]
+        source=ROOT/"sources"/"natural-england-habitats.geojson"
+        if source.is_file():
+            for code,ring in grid_rings(json.loads(source.read_text()),bounds,n,GROUND):
+                draw.polygon([(x,y) for x,y in ring],fill=GROUND[code])
+                if code=="DWOOD":woodland.append(ring)
         trees=defaultdict(list);data=[]
+        # The export's canopy comes from ESA WorldCover and OSM, refined for roads
+        # and buildings. It stays: mapped tree points below add only where it has
+        # no tree within 9 m, so the two records do not duplicate each other.
+        tree_grid=defaultdict(list)
+        def occupied(x,y,r=2.25):
+            for i in range(int((x-r)//3),int((x+r)//3)+1):
+                for j in range(int((y-r)//3),int((y+r)//3)+1):
+                    for px,py in tree_grid.get((i,j),()):
+                        if math.hypot(px-x,py-y)<r:return True
+            return False
+        for member in src.namelist():
+            if not member.startswith(LEVEL+"forest/") or not member.endswith(".forest4.json"):continue
+            name=member[len(LEVEL+"forest/"):-len(".forest4.json")]
+            if re.search(r"fern|grass|bush|shrub|rock|stump|clump|prop|vine",name,re.I):continue
+            for o in lines(src.read(member)):
+                x=(o["pos"][0]+4096)/4;y=(o["pos"][1]+4096)/4
+                trees[name].append(o)
+                tree_grid[(int(x//3),int(y//3))].append((x,y))
         species=["tree_oak_large_c","tree_beech_small_c","tree_oak_forest_a"]
         for f in features:
             geometry=f.get("geometry",[])
@@ -88,10 +113,11 @@ def build(source,target):
                 if tags.get("natural")!="tree" or len(points)!=1:continue
                 x,y=points[0]
                 if not(0<=x<n and 0<=y<n):continue
-                h=int.from_bytes(sha256(str(f["id"]).encode()).digest()[:4],"little")
-                name="mapng_tree_"+species[h%len(species)]
-                theta=h%360*math.pi/180
-                trees[name].append({"ctxid":0,"pos":[round(4*x-4096,3),round(4*y-4096,3),round(elev(x,y),3)],"rotationMatrix":[round(math.cos(theta),5),round(math.sin(theta),5),0,round(-math.sin(theta),5),round(math.cos(theta),5),0,0,0,1],"scale":round(.77+(h%63)/100,2),"type":name})
+                if not occupied(x,y):
+                    h=int.from_bytes(sha256(str(f["id"]).encode()).digest()[:4],"little")
+                    name="mapng_tree_"+species[h%len(species)]
+                    theta=h%360*math.pi/180
+                    trees[name].append({"ctxid":0,"pos":[round(4*x-4096,3),round(4*y-4096,3),round(elev(x,y),3)],"rotationMatrix":[round(math.cos(theta),5),round(math.sin(theta),5),0,round(-math.sin(theta),5),round(math.cos(theta),5),0,0,0,1],"scale":round(.77+(h%63)/100,2),"type":name})
             retained={k:v for k,v in tags.items() if k in TAGS and (k!="name" or kind=="road")}
             data.append({"id":str(f["id"]),"type":kind,"geometry":geo,"tags":retained})
         # Road paint and collision classification share one OSM road-width raster.
@@ -102,6 +128,33 @@ def build(source,target):
             try:width=float(t.get("width",5.5))
             except (TypeError,ValueError):width=5.5
             draw.line([grid(p) for p in f["geometry"]],fill=5,width=max(1,min(8,round(width/4))))
+        # Woodland fill: the mapped tree points above stay the base; Natural England
+        # DWOOD polygons plant the canopy they record on a 14 m grid (3.5 px at
+        # 4 m/px) with +/-4 m jitter, keeping 9 m from any existing tree and off
+        # water, roads and buildings.
+        def in_ring(ring,x,y):
+            inside=False
+            for i in range(len(ring)):
+                a,b=ring[i-1],ring[i]
+                if (a[1]>y)!=(b[1]>y) and x<a[0]+(y-a[1])*(b[0]-a[0])/(b[1]-a[1]):inside=not inside
+            return inside
+        def plant(x,y):
+            if not(0<=x<n-1 and 0<=y<n-1) or layer.getpixel((int(x),int(y))) in (2,5,7) or occupied(x,y):return False
+            h=int.from_bytes(sha256(f"{x:.2f},{y:.2f}".encode()).digest()[:4],"little")
+            name="mapng_tree_tree_oak_forest_a" if h%5 else "mapng_tree_tree_beech_small_c"
+            theta=h%360*math.pi/180
+            trees[name].append({"ctxid":0,"pos":[round(4*x-4096,3),round(4*y-4096,3),round(elev(x,y),3)],"rotationMatrix":[round(math.cos(theta),5),round(math.sin(theta),5),0,round(-math.sin(theta),5),round(math.cos(theta),5),0,0,0,1],"scale":round(.7+(h%1000)/1000*.3,2),"type":name})
+            tree_grid[(int(x//3),int(y//3))].append((x,y))
+            return True
+        added_woodland=0
+        for ring in woodland:
+            xs=[p[0] for p in ring];ys=[p[1] for p in ring]
+            for ix in range(math.ceil((min(xs)-1)/3.5),math.floor((max(xs)+1)/3.5)+1):
+                for iy in range(math.ceil((min(ys)-1)/3.5),math.floor((max(ys)+1)/3.5)+1):
+                    h=int.from_bytes(sha256(f"{ix},{iy}".encode()).digest()[:4],"little")
+                    jx=ix*3.5+(h%2001-1000)/1000
+                    jy=iy*3.5+(h>>11)%2001/1000-1
+                    if in_ring(ring,jx,jy) and plant(jx,jy):added_woodland+=1
         save("data/mapped-features.json",enc({"licence":"ODbL-1.0","attribution":"© OpenStreetMap contributors, Overture Maps Foundation","terrain":report["terrain"],"features":data}))
         # Terrain holes expose the independent tunnel-floor and bridge collision meshes.
         holes=Image.frombytes("L",(n,n),terrain[5+2*n*n:5+3*n*n]).point(lambda v:255 if v==255 else 0)
@@ -123,7 +176,7 @@ def build(source,target):
         defs={}
         for name,items in trees.items():
             f=forest[name];native=f["shapeFile"].split("_assets/levels/")[-1]
-            if not native.startswith(("east_coast_usa/","italy/","west_coast_usa/")):raise ValueError(native)
+            if not native.startswith(("east_coast_usa/","italy/","west_coast_usa/","Utah/","driver_training/")):raise ValueError(native)
             items[:]=[o for o in items if layer.getpixel((int((o["pos"][0]+4096)/4),int((o["pos"][1]+4096)/4))) not in (5,7)]
             defs[name]={"name":name,"internalName":name,"class":"TSForestItemData","shapeFile":"/levels/"+native,"radius":2,"windScale":.3}
             save("forest/"+name+".forest4.json",rows(items))
@@ -166,7 +219,7 @@ def build(source,target):
         for name in ("ATTRIBUTION.md","LICENSE","MAPNG-LICENSE.txt"):out.writestr(META+name,(ROOT/name).read_bytes())
         out.writestr(META+"icon.jpg",(ROOT/"previews"/"bussage.jpg").read_bytes())
         out.writestr(META+"info.json",enc({"title":info["title"],"version_string":"0.2.0","category_title":"Terrains, Levels, Maps","resource_category_id":9,"authors":["Bussage map contributors"],"tag_line":"Explore Bussage and Chalford in Gloucestershire","message":info["description"],"via":"https://github.com/sdjayna/bussage-beamng"}))
-    print(f"{shapes} procedural geographic meshes, {sum(map(len,trees.values()))} trees, {len(data)} mapped features")
+    print(f"{shapes} procedural geographic meshes, {sum(map(len,trees.values()))} trees ({added_woodland} planted in DWOOD), {len(data)} mapped features")
 
 if __name__=="__main__":
     import argparse

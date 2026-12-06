@@ -1,0 +1,21 @@
+{
+  "dataset": "Priority Habitats Inventory England",
+  "licence": "Open Government Licence v3.0",
+  "attribution": "\u00a9 Natural England copyright and database right, Priority Habitats Inventory",
+  "endpoint": "https://services.arcgis.com/JJzESW51TqeY9uat/arcgis/rest/services/Priority_Habitats_Inventory_England/FeatureServer/0/query",
+  "observed": "2026-12-06",
+  "bounds": {
+    "west": -2.236509,
+    "south": 51.694347,
+    "east": -2.117691,
+    "north": 51.767937
+  },
+  "counts": {
+    "DWOOD": 488,
+    "GQSIG": 27,
+    "LCGRA": 240,
+    "LMEAD": 8,
+    "NMHAB": 134,
+    "TORCH": 93
+  }
+}

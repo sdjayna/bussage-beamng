@@ -24,6 +24,8 @@ LANDMARKS=[
     ("Chalford Round House",51.720875,-2.158240),
     ("Chalford Hill",51.724756,-2.148739),
     ("France Lynch Pleasure Ground",51.728721,-2.146582),
+    ("Beaudesert Park School",51.700455,-2.211727),
+    ("Stroud High School",51.746119,-2.232581),
 ]
 POSTCODE=re.compile(rb"\b[A-Z]{1,2}\d[A-Z0-9]?\s+\d[A-Z]{2}\b",re.I)
 def build(src,dest):

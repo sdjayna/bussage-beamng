@@ -2,11 +2,12 @@
   "level": "bussage_and_chalford",
   "centre": {
     "latitude": 51.731142,
-    "longitude": -2.1682
+    "longitude": -2.1771
   },
   "resolution": 2048,
   "metresPerSample": 4,
   "extentMetres": 8192,
+  "elevation": "mapterhorn",
   "leftHandTraffic": true,
   "includeOSM": true,
   "embeddedMapData": true,

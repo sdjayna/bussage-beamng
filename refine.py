@@ -17,7 +17,10 @@ def refine(source,dest):
             if rel not in required and not rel.startswith(("forest/","main/MissionGroup/Decal_Roads/")):continue
             if ".." in PurePosixPath(rel).parts or "\\" in rel or ":" in rel:raise ValueError(rel)
             file=base/rel;file.parent.mkdir(parents=True,exist_ok=True);file.write_bytes(z.read(k))
-        subprocess.run(["node",str(Path(__file__).with_name("vegetation.cjs")),str(base),str(patch)],check=True)
+        command=["node",str(Path(__file__).with_name("vegetation.cjs")),str(base),str(patch)]
+        habitats=Path(__file__).with_name("sources")/"natural-england-habitats.geojson"
+        if habitats.is_file():command.append(str(habitats))
+        subprocess.run(command,check=True)
         packed=root/"refined.zip"
         with ZipFile(packed,"w",ZIP_DEFLATED,compresslevel=2) as out:
             for member in z.infolist():

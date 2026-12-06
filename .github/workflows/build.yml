@@ -1,0 +1,106 @@
+name: Build open edition
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MAPNG_COMMIT: 01ba2a94547186714fac4b8d107c947aa3855fe4
+      MAPNG_DIR: ${{ github.workspace }}/.mapng
+      BUILD_DIR: ${{ github.workspace }}/build
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: python -m pip install "Pillow>=10,<13" "numpy>=1.24,<3"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+
+      - name: Fetch MapNG at the pinned build
+        run: |
+          git init "$MAPNG_DIR"
+          git -C "$MAPNG_DIR" remote add origin https://github.com/nikkiluzader/mapng.git
+          git -C "$MAPNG_DIR" fetch --depth 1 origin "$MAPNG_COMMIT"
+          git -C "$MAPNG_DIR" checkout --detach FETCH_HEAD
+          git -C "$MAPNG_DIR" log -1 --format='%H %s'
+
+      - name: Install MapNG runner dependencies
+        run: |
+          npm ci --prefix "$MAPNG_DIR" --no-audit --no-fund
+          cd "$MAPNG_DIR"
+          npm install --no-save --no-package-lock --no-audit --no-fund @napi-rs/canvas@1.0.11
+
+      - name: Test
+        run: |
+          python -m unittest discover -s tests -v
+          python -m compileall -q .
+          node --check vegetation.cjs
+          node --check mapng_export.mjs
+
+      - name: Fetch DfT sign artwork
+        run: |
+          mkdir -p "$BUILD_DIR/dft-images"
+          curl --fail --location --silent --show-error -o "$BUILD_DIR/dft-images/warning-signs-jpg.zip" https://assets.publishing.service.gov.uk/media/5a7ef66e40f0b62305b8445e/warning-signs-jpg.zip
+          curl --fail --location --silent --show-error -o "$BUILD_DIR/dft-images/regulatory-signs-jpg.zip" https://assets.publishing.service.gov.uk/media/5a7e23d9e5274a2e8ab4617d/regulatory-signs-jpg.zip
+          curl --fail --location --silent --show-error -o "$BUILD_DIR/dft-images/information-signs-jpg.zip" https://assets.publishing.service.gov.uk/media/5a7b0b9bed915d3ed9061bf1/information-signs-jpg.zip
+          curl --fail --location --silent --show-error -o "$BUILD_DIR/dft-images/speed-limit-signs-jpg.zip" https://assets.publishing.service.gov.uk/media/5a7b6b6240f0b6425d59306b/speed-limit-signs-jpg.zip
+          curl --fail --location --silent --show-error -o "$BUILD_DIR/dft-images/traffic-calming-jpg.zip" https://assets.publishing.service.gov.uk/media/5a79ffee40f0b66a2fbff2ab/traffic-calming-jpg.zip
+
+      - name: Generate the MapNG export
+        run: node mapng_export.mjs --mapng "$MAPNG_DIR" --out "$BUILD_DIR/bussage-export.zip" --work "$BUILD_DIR/mapng-work"
+
+      - name: Build the open edition
+        run: |
+          python refine.py "$BUILD_DIR/bussage-export.zip" "$BUILD_DIR/local-base.zip"
+          python build.py "$BUILD_DIR/local-base.zip" "$BUILD_DIR/street-names.zip"
+          python uk_signs.py "$BUILD_DIR/street-names.zip" "$BUILD_DIR/uk-signs.zip" "$BUILD_DIR/dft-images"
+          python open_edition.py "$BUILD_DIR/uk-signs.zip" "$BUILD_DIR/open-base.zip"
+          python road_surface.py "$BUILD_DIR/open-base.zip" "$BUILD_DIR/graded.zip"
+          python points_of_interest.py "$BUILD_DIR/graded.zip" "$BUILD_DIR/landmarks.zip"
+          python sign_inventory.py "$BUILD_DIR/landmarks.zip" "$BUILD_DIR/bussage-open-v0.3.0.zip" "$BUILD_DIR/dft-images"
+          sha256sum "$BUILD_DIR/bussage-open-v0.3.0.zip" > "$BUILD_DIR/SHA256SUMS.txt"
+
+      - name: Check the level ZIP
+        run: |
+          python - <<'PY'
+          from zipfile import ZipFile
+          import json, os
+          path = os.environ["BUILD_DIR"] + "/bussage-open-v0.3.0.zip"
+          with ZipFile(path) as z:
+              assert z.testzip() is None
+              root = next(n[:-9] for n in z.namelist() if n.startswith("levels/") and n.count("/") == 2 and n.endswith("/info.json"))
+              terrain = json.loads(z.read(root + "terrain.terrain.json"))
+              info = json.loads(z.read(root + "info.json"))
+              assert terrain["size"] == 4096
+              assert len(info["spawnPoints"]) == 11
+              assert root + "data/mapped-features.json" in z.namelist()
+          print(path, os.path.getsize(path))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bussage-open-edition
+          if-no-files-found: error
+          path: |
+            build/bussage-open-v0.4.0.zip
+            build/bussage-export.zip.mapng.json
+            build/SHA256SUMS.txt

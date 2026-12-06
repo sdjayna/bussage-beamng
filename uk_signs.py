@@ -47,8 +47,9 @@ def artwork(folder):
 def convert(source, destination, pictures):
     if destination.exists(): raise ValueError("Choose an unused output filename")
     images=artwork(pictures)
-    materials, changes, counts={}, {}, Counter()
+    changes, counts={}, Counter()
     with TemporaryDirectory(dir=destination.parent) as temp, ZipFile(source) as old:
+        materials=json.loads(old.read(ART+"main.materials.json")) if ART+"main.materials.json" in old.NameToInfo else {}
         rows=[]
         for obj in lines(old.read(SIGNS)):
             shape = Path(obj.get("shapeName","")).stem

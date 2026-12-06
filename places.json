@@ -1,0 +1,27 @@
+{
+  "required": ["The Hawthorns", "Beaudesert Park School", "Stroud High School"],
+  "required_margin_m": 100,
+  "places": [
+    {
+      "name": "The Hawthorns",
+      "latitude": 51.7313147,
+      "longitude": -2.1684238,
+      "role": "start",
+      "source": "OpenStreetMap Nominatim, observed 2026-12-06"
+    },
+    {
+      "name": "Beaudesert Park School",
+      "latitude": 51.700455,
+      "longitude": -2.211727,
+      "role": "destination",
+      "source": "Planning Data educational-establishment 115786, observed 2026-12-06"
+    },
+    {
+      "name": "Stroud High School",
+      "latitude": 51.746119,
+      "longitude": -2.232581,
+      "role": "destination",
+      "source": "Planning Data educational-establishment 115753, observed 2026-12-06"
+    }
+  ]
+}
