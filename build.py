@@ -30,6 +30,15 @@ def slug(s):
     return re.sub(r"[^a-z0-9]+", "_", s.casefold()).strip("_")
 
 
+def street_name(value):
+    name = value.strip()
+    if not name or len(name)>50 or re.search(r"→|->|\s[-–—]\s|\bparkrun\b|\bwalk around\b",name,re.I):
+        return None
+    if re.match(r"^(?:bus\b|route\s+\w|\d+[A-Z]?\s*:|[AB]\d+\b)",name,re.I):
+        return None
+    return name
+
+
 class Grid:
     def __init__(self):
         self.cells = defaultdict(list)
@@ -87,8 +96,8 @@ def make_placements(z):
     for f in report["mapData"]["features"]:
         tags=f.get("tags",{})
         if f.get("type")=="road" and tags.get("highway") in {"residential","living_street","tertiary","secondary","primary","unclassified","service"} and tags.get("name") and tags.get("access")!="private":
-            name=tags["name"].strip()
-            if len(name)<=50 and not re.fullmatch(r"[AB]\d+",name):
+            name=street_name(tags["name"])
+            if name:
                 names[slug(name)]=name
         if f.get("type")=="building":
             p=[xy(k) for k in f["geometry"] if "lng" in k]
@@ -216,4 +225,3 @@ if __name__=="__main__":
     parser.add_argument("--font",help="Path to a locally installed bold TrueType font")
     args=parser.parse_args()
     build(args.source,args.output,args.font)
-

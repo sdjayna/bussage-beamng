@@ -1,23 +1,38 @@
 # Bussage and Chalford for BeamNG.drive
 
-![Road atlas of Bussage and Chalford](previews/bussage.jpg)
+![Bussage and Chalford atlas](previews/bussage.jpg)
 
-An 8.192 km square driving map in Gloucestershire, centred on Bussage. Start on The Hawthorns and follow the road towards The Ridgeway. This project adds local street-name plates to a georeferenced BeamNG level, fits British traffic signs and keeps each sign image on disk for offline play.
+An 8.192 km square around Bussage in Gloucestershire. Free Roam starts on The Hawthorns, facing along the road. Nine native starting points and fast-travel locations cover Bussage, Chalford, Chalford Hill and France Lynch.
 
-## Build the local edition
+## Install
 
-1. Export a Bussage level with MapNG, using the centre and resolution in `map-settings.json`. Keep the embedded map data and use `bussage_and_chalford` as the level folder. The sign pass reads the exported height field, road widths, building polygons and forestry to place the plates.
-2. Install Python 3.10 or newer and Pillow. Obtain the warning, regulatory, information and traffic-calming JPG archives using the [UK Department for Transport download page](https://www.gov.uk/guidance/traffic-sign-images). Keep their download names and place the ZIPs together in `dft-images`.
-3. Run the commands below, then copy the finished ZIP into the BeamNG user folder's `mods` directory. Keep only one active edition of the level.
-4. Select **Bussage and Chalford** in Free Roam. 
+Download **bussage-open-v0.3.0.zip** from the [playable release](https://github.com/sdjayna/bussage-beamng/releases/tag/v0.3.0). Copy the unopened ZIP into the current BeamNG user folder’s `mods` directory. Select **Bussage and Chalford | Open Edition** in Free Roam. Mapped land use supplies ground colours. A personal aerial-imagery edition can coexist under its separate level ID.
+
+The map includes a two-metre fitted road surface, the reconstructed Knapp Lane underpass beneath the A419, 1,549 street-name plates covering 477 names and British traffic-sign artwork. The nine start previews use an original local road atlas.
+
+## Build
+
+Use Python 3.10 or later, Pillow, NumPy and Node.js 22. Export the area in `map-settings.json` with MapNG, keep the embedded map data and use the level folder `bussage_and_chalford`. The local export contains 2,048 terrain samples per side. Obtain the warning, regulatory, information, speed-limit and traffic-calming JPG archives from DfT and keep their supplied filenames together in `dft-images`. [DfT road sign artwork](https://www.gov.uk/guidance/traffic-sign-images)
 
 ```powershell
-python -m pip install Pillow
-python build.py bussage-export.zip bussage-street-names.zip
-python uk_signs.py bussage-street-names.zip bussage-uk.zip dft-images
+python -m pip install Pillow numpy
+python refine.py bussage-export.zip local-base.zip
+python build.py local-base.zip street-names.zip
+python uk_signs.py street-names.zip uk-signs.zip dft-images
+python open_edition.py uk-signs.zip open-base.zip
+python road_surface.py open-base.zip graded.zip
+python points_of_interest.py graded.zip landmarks.zip
+python sign_inventory.py landmarks.zip bussage-open-v0.3.0.zip dft-images
 ```
 
-The December 2026 local export produced 1,602 street-name plates covering 483 named streets. Sign placement is generated from road geometry. The UK symbols use DfT artwork and a drawn chevron. Signs and road widths have not been field-surveyed. The Hawthorns uses a generated 5.5 m carriageway where the source contains no width tag.
+For a personal imagery build, pass `uk-signs.zip` directly to `road_surface.py`. Use a distinct output filename. Confirm source imagery rights before distributing a personal build. [Credits and data licences](ATTRIBUTION.md)
 
-See [data credits and reproduction terms](ATTRIBUTION.md). The source kit can be shared under the included licences. Reuse of imagery in a personal MapNG export depends on its supplier terms.
+## Validate
 
+Run `python -m unittest discover -s tests -v`. To measure the rendered kerb faces on the distribution itself, run the following command. It samples every four metres and reports how many profiles intersect a kerb on both sides. Open junctions and unkerbed verges need separate review.
+
+```powershell
+python road_widths.py bussage-open-v0.3.0.zip The_Hawthorns The_Hawthorns_2 Tanglewood_Way The_Ridgeway Knapp_Lane
+```
+
+[Road width, surface and signage checks](VALIDATION.md) · [Sources for higher-fidelity reconstruction](DATA_SOURCES.md)

@@ -1,0 +1,9 @@
+{
+  "attribution": "© OpenStreetMap contributors, ODbL 1.0",
+  "points": [
+    {"node": 9970846462, "lat": 51.6944627, "lon": -2.2182157, "face_degrees": 240, "diagrams": ["652"]},
+    {"node": 9970846463, "lat": 51.6945287, "lon": -2.2182387, "face_degrees": 240, "diagrams": ["652", "820"]},
+    {"node": 11865564456, "lat": 51.7152064, "lon": -2.1331294, "face_degrees": 65, "diagrams": ["671"]}
+  ],
+  "bridge": {"road": "Knapp Lane", "way": 135422432, "tagged_height": "11 ft 9 in", "reference": "Stroud District Council, Development Control Committee, 29 April 2003, schedule page 55", "placement": "Reconstructed approaches. Signpost positions and displayed metric legend are estimates."}
+}
