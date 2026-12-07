@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 from build import street_name
-from road_surface import profile, double, sample
+from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight
 
 class RoadProfileTests(unittest.TestCase):
     def test_smoothing_preserves_steady_hill(self):
@@ -14,6 +14,35 @@ class RoadProfileTests(unittest.TestCase):
         res=double(source)
         np.testing.assert_array_equal(res[::2,::2],source)
         self.assertAlmostEqual(res[3,3],(source[1,1]+source[2,2])/2)
+    def test_smoothing_keeps_a_steady_hill(self):
+        yy,xx=np.mgrid[0:64,0:64]
+        plane=100+xx*.14+yy*.07
+        result=smooth(plane,8.,4.)
+        np.testing.assert_allclose(result[8:-8,8:-8],plane[8:-8,8:-8],atol=1e-4)
+    def test_smoothing_removes_a_one_sample_spike(self):
+        plane=np.full((64,64),100.)
+        plane[32,32]=101.
+        result=smooth(plane,8.,4.)
+        self.assertLess(abs(result[32,32]-100.),.08)
+        self.assertGreater(roughness(result)[2],roughness(plane)[2])
+    def test_deck_chain_ramps_only_at_outer_ends(self):
+        section=lambda points:[[x,y,z,5,2,0,0,1] for x,y,z in points]
+        roads=[("a",section([(0,0,10),(10,0,10)]),True),("b",section([(10,0,10),(20,0,10)]),True)]
+        ends=deck_ends(roads)
+        self.assertEqual(len(ends),2)
+        self.assertEqual(sorted(round(float(p[0]),1) for p,_ in ends),[0.,20.])
+        single=deck_ends([("one",section([(0,0,10),(10,0,10)]),True)])
+        self.assertEqual(len(single),2)
+    def test_deck_ramp_leaves_terrain_below_the_deck_surface(self):
+        self.assertEqual(deck_ramp_start(59.493),59.493-DECK_CLEAR_M)
+        self.assertLess(deck_ramp_start(59.493),59.493)
+        self.assertGreaterEqual(DECK_CLEAR_M,0.03)
+    def test_meshroad_end_shift_fades_inward(self):
+        self.assertEqual(mesh_end_weight(0,20),1.)
+        self.assertEqual(mesh_end_weight(19,20),1.)
+        self.assertEqual(mesh_end_weight(4,20),0.)
+        self.assertEqual(mesh_end_weight(15,20),0.)
+        self.assertEqual(mesh_end_weight(10,20),0.)
     def test_sign_names(self):
         for bad in ("Bus C67: College → Bussage → Stroud","40: Wotton-under-Edge - Stroud","A46 Road (England)","Stratford Park parkrun","Walk Around Stroud (The WAS Way)"):
             self.assertIsNone(street_name(bad))

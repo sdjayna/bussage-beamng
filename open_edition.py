@@ -16,7 +16,7 @@ from plates import png
 ROOT=Path(__file__).resolve().parent
 OUT="levels/bussage_open/"
 META="mod_info/bussage_open/"
-CATEGORIES={"buildings","sidewalks","bridges","railways","tunnels","power_lines"}
+CATEGORIES={"buildings","sidewalks","bridges","railways","tunnels","power_lines","terrain_backdrop"}
 SIGN_DIRS=("art/street_name_plates/","art/uk_traffic_signs/")
 TAGS=set("highway name ref natural landuse building height building:levels roof:shape roof:colour building:colour width lanes water waterway bridge tunnel railway surface leisure leaf_type maxspeed junction oneway barrier".split())
 PALETTE=[(136,145,104),(121,144,93),(143,124,92),(104,112,80),(170,166,120),(84,84,78),(150,142,96),(159,152,136),(150,150,103),(140,157,105)]
@@ -77,7 +77,7 @@ def build(source,target):
             for code,ring in grid_rings(json.loads(source.read_text()),bounds,n,GROUND):
                 draw.polygon([(x,y) for x,y in ring],fill=GROUND[code])
                 if code=="DWOOD":woodland.append(ring)
-        trees=defaultdict(list);data=[]
+        trees=defaultdict(list);rocks=defaultdict(list);data=[]
         # The export's canopy comes from ESA WorldCover and OSM, refined for roads
         # and buildings. It stays: mapped tree points below add only where it has
         # no tree within 9 m, so the two records do not duplicate each other.
@@ -91,7 +91,9 @@ def build(source,target):
         for member in src.namelist():
             if not member.startswith(LEVEL+"forest/") or not member.endswith(".forest4.json"):continue
             name=member[len(LEVEL+"forest/"):-len(".forest4.json")]
-            if re.search(r"fern|grass|bush|shrub|rock|stump|clump|prop|vine",name,re.I):continue
+            if re.search(r"rock",name,re.I):
+                rocks[name]=lines(src.read(member));continue
+            if re.search(r"fern|grass|bush|shrub|stump|clump|prop|vine",name,re.I):continue
             for o in lines(src.read(member)):
                 x=(o["pos"][0]+4096)/4;y=(o["pos"][1]+4096)/4
                 trees[name].append(o)
@@ -180,12 +182,19 @@ def build(source,target):
             items[:]=[o for o in items if layer.getpixel((int((o["pos"][0]+4096)/4),int((o["pos"][1]+4096)/4))) not in (5,7)]
             defs[name]={"name":name,"internalName":name,"class":"TSForestItemData","shapeFile":"/levels/"+native,"radius":2,"windScale":.3}
             save("forest/"+name+".forest4.json",rows(items))
+        for name,items in rocks.items():
+            f=forest[name];native=f["shapeFile"].split("_assets/levels/")[-1]
+            if not native.startswith(("east_coast_usa/","italy/","west_coast_usa/","Utah/","driver_training/")):raise ValueError(native)
+            defs[name]={"name":name,"internalName":name,"class":"TSForestItemData","shapeFile":"/levels/"+native,"radius":2,"windScale":.3}
+            save("forest/"+name+".forest4.json",rows(items))
         save("art/forest/managedItemData.json",enc(defs))
         shapes=0
         for member in src.infolist():
             if not member.filename.startswith(LEVEL) or member.is_dir():continue
             rel=member.filename[len(LEVEL):]
             if rel.startswith(SIGN_DIRS) and rel.endswith((".dae",".png","main.materials.json")):
+                save(rel,src.read(member));continue
+            if rel.startswith("map_assets/custom_assets/terrain_backdrop/Textures/") and rel.endswith((".png",".jpg",".dds")):
                 save(rel,src.read(member));continue
             if rel.startswith("map_assets/custom_assets/") and rel.endswith(".dae") and PurePosixPath(rel).parent.name in CATEGORIES:
                 blob=src.read(member)
@@ -207,7 +216,7 @@ def build(source,target):
                     if obj.get("class")=="GroundCover":continue
                     items.append(obj)
                 save(rel,rows(items));continue
-            if rel in {"terrain.terrain.json","art/terrains/main.materials.json","signals.json","map.json"}:
+            if rel in {"terrain.terrain.json","art/terrains/main.materials.json","signals.json","map.json","city.sites.json"}:
                 save(rel,src.read(member))
         save("mainLevel.lua",b"return {}\n")
         preview=Image.open(ROOT/"previews"/"bussage.jpg");save("preview.png",png(preview))
@@ -218,7 +227,7 @@ def build(source,target):
         save("info.json",enc(info))
         for name in ("ATTRIBUTION.md","LICENSE","MAPNG-LICENSE.txt"):out.writestr(META+name,(ROOT/name).read_bytes())
         out.writestr(META+"icon.jpg",(ROOT/"previews"/"bussage.jpg").read_bytes())
-        out.writestr(META+"info.json",enc({"title":info["title"],"version_string":"0.2.0","category_title":"Terrains, Levels, Maps","resource_category_id":9,"authors":["Bussage map contributors"],"tag_line":"Explore Bussage and Chalford in Gloucestershire","message":info["description"],"via":"https://github.com/sdjayna/bussage-beamng"}))
+        out.writestr(META+"info.json",enc({"title":info["title"],"version_string":"0.4.1","category_title":"Terrains, Levels, Maps","resource_category_id":9,"authors":["Bussage map contributors"],"tag_line":"Explore Bussage and Chalford in Gloucestershire","message":info["description"],"via":"https://github.com/sdjayna/bussage-beamng"}))
     print(f"{shapes} procedural geographic meshes, {sum(map(len,trees.values()))} trees ({added_woodland} planted in DWOOD), {len(data)} mapped features")
 
 if __name__=="__main__":

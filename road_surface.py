@@ -12,6 +12,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import numpy as np
 from PIL import Image
 from build import lines, street_name
+from street_scene import sequence_signals, day_cycle
 
 def encoded(obj):
     return json.dumps(obj,ensure_ascii=False,separators=(",",":")).encode()
@@ -30,6 +31,51 @@ def double(field):
     out[::2,1:-1:2]=.5*(field[:,:-1]+field[:,1:]);out[::2,-1]=field[:,-1]
     out[1:-1:2]=.5*(out[:-2:2]+out[2::2]);out[-1]=out[-2]
     return out
+def smooth(field,sigma_m=8.,step=4.):
+    """A Gaussian low-pass on the height grid, in world metres."""
+    s=sigma_m/step;rad=int(np.ceil(3*s));x=np.arange(-rad,rad+1);k=np.exp(-.5*(x/s)**2);k/=k.sum()
+    padded=np.pad(field,rad,mode="reflect")
+    out=np.apply_along_axis(lambda row:np.convolve(row,k,"valid"),1,padded)
+    out=np.apply_along_axis(lambda row:np.convolve(row,k,"valid"),0,out)
+    return out.astype(np.float32)
+def roughness(field):
+    """Chord midpoint deviation in millimetres, median and tails."""
+    mid=(field[2:-2,1:-3]+field[2:-2,3:-1]+field[1:-3,2:-2]+field[3:-1,2:-2])*.25
+    error=np.abs(field[2:-2,2:-2]-mid)*1000
+    return [round(float(v),1) for v in np.percentile(error,[50,95,99])]
+DECK_CLEAR_M=.05
+def mesh_end_weight(i,count):
+    """A MeshRoad end meets the ground; the shift fades over four nodes."""
+    return max(0.,1.-min(i,count-1-i)/4.)
+def deck_ramp_start(deck_z):
+    """Terrain height under a deck end: 5 cm below the deck road surface."""
+    return deck_z-DECK_CLEAR_M
+def deck_ends(roads):
+    """The outer ends of connected bridge-deck chains, with their outward slope."""
+    sections=[nodes for _,nodes,deck in roads if deck and len(nodes)>=2]
+    parent=list(range(len(sections)))
+    def find(i):
+        while parent[i]!=i:i=parent[i]
+        return i
+    def union(i,j):
+        a,b=find(i),find(j)
+        if a!=b:parent[a]=b
+    for i in range(len(sections)):
+        for j in range(i+1,len(sections)):
+            for a in (sections[i][0],sections[i][-1]):
+                for b in (sections[j][0],sections[j][-1]):
+                    if math.hypot(a[0]-b[0],a[1]-b[1])<3:union(i,j)
+    count=Counter()
+    for nodes in sections:
+        for point in (nodes[0],nodes[-1]):count[(round(point[0],1),round(point[1],1))]+=1
+    ends=[]
+    for nodes in sections:
+        for order in (nodes,nodes[::-1]):
+            a,b=np.array(order[:2])
+            dist=math.hypot(*(a[:2]-b[:2]))
+            if dist>.15 and count[(round(a[0],1),round(a[1],1))]==1:
+                ends.append((a,(a[2]-b[2])/dist))
+    return ends
 def profile(values):
     # Continue the local gradient at either end so smoothing a ramp preserves its slope.
     rad=18;k=min(8,len(values)-1)
@@ -116,14 +162,10 @@ def fit(old,roads):
             change+=weight*((fine[jj-a,ii-b]+fine[jj+a,ii+b])*.5-center)
         fine[jj,ii]=center+rate*change
     # A bare-earth survey can see the valley underneath a bridge. Join each
-    # connected ground approach to the actual deck elevation with a tangent ramp.
-    ends=[]
-    for _,nodes,deck in roads:
-        if not deck or len(nodes)<2:continue
-        for order in (nodes,nodes[::-1]):
-            a,b=np.array(order[:2])
-            dist=np.hypot(*(a[:2]-b[:2]))
-            if dist>.15:ends.append((a,(a[2]-b[2])/dist))
+    # ground approach to the actual deck elevation with a tangent ramp. A deck
+    # split into several sections is one bridge: ramp only its outer ends, not
+    # every join between sections.
+    ends=deck_ends(roads)
     for _,nodes,deck in roads:
         if deck or len(nodes)<2:continue
         for order in (nodes,nodes[::-1]):
@@ -136,9 +178,12 @@ def fit(old,roads):
             if pts is None:continue
             x,y,dx,dy,width=pts
             length=min(28,len(x)-2)
-            if length<5:continue
+            # A short stub still joins the deck; skipping it left a lip.
+            if length<2:continue
             z=sample(fine,x,y,2)
-            h0=end[2]+1.2;h1=z[length]
+            # The deck mesh's top is its road surface; keep terrain 5 cm
+            # under it, as BeamNG.Earth does, so a car rolls on without a lip.
+            h0=deck_ramp_start(end[2]);h1=z[length]
             g1=np.clip((z[length+1]-z[length-2])/3,-.25,.25)
             g0=np.clip(g0,-.22,.22)
             for j in range(max(0,int((min(y[:length+1])+4096)/2)-6),min(n,int((max(y[:length+1])+4096)/2)+7)):
@@ -154,6 +199,20 @@ def fit(old,roads):
                     target=(2*t**3-3*t*t+1)*h0+(t**3-2*t*t+t)*length*g0+(-2*t**3+3*t*t)*h1+(t**3-t*t)*length*g1
                     tail=min(1,(length-s)/5)
                     fine[j,i]+=(target-fine[j,i])*w*w*(3-2*w)*tail
+    # The ramp samples between grid cells, so the mouth itself can keep a lip.
+    # Open a small pad at every deck end: terrain within 2.5 m falls to the
+    # deck clearance and blends back to the surrounding ground by 6 m.
+    for end,slope in ends:
+        ci,cj=round((end[0]+4096)/2),round((end[1]+4096)/2)
+        target=end[2]-DECK_CLEAR_M
+        for dj in range(-3,4):
+            for di in range(-3,4):
+                j,i=cj+dj,ci+di
+                if i<0 or j<0 or i>=n or j>=n:continue
+                dist=math.hypot(di*2,dj*2)
+                fade=1. if dist<=2.5 else max(0.,(6.-dist)/3.5)
+                if fade>0 and fine[j,i]>target:
+                    fine[j,i]=target+(fine[j,i]-target)*(1.-fade)
     return fine
 def measure(roads,terrain,step):
     errors={"network":[],"school":[]}
@@ -178,18 +237,28 @@ def build(source,target):
         if n!=2048 or ter[0]!=9:raise ValueError("This pass expects the original four-metre Bussage export")
         scale=232/65535
         old=np.frombuffer(ter,"<u2",n*n,5).reshape(n,n).astype(np.float32)*scale
+        base=smooth(old,8.,4.)
         roads=[];road_files=[]
         for k in paths:
             if "/Decal_Roads/" not in k or not k.endswith("items.level.json"):continue
             road_files.append(k)
             for o in lines(z.read(k)):
                 if o.get("class")=="DecalRoad" and o.get("drivability",0)>0 and len(o.get("nodes",[]))>=2:
-                    roads.append((o["__parent"],o["nodes"],bool(o.get("overObjects",False))))
-        fine=fit(old,roads)
-        diagnostics={"roads":len(roads),"protected_deck_sections":sum(deck for _,_,deck in roads),"four_metre_midpoint_mm_before":measure(roads,old,4),"four_metre_midpoint_mm_after":measure(roads,fine,2)}
+                    roads.append((o["__parent"],o["nodes"],bool(o.get("overObjects",False)) or o["__parent"]=="London_Road_38"))
+        fine=fit(base,roads)
+        diagnostics={"roads":len(roads),"protected_deck_sections":sum(deck for _,_,deck in roads),"deck_ramp_ends":len(deck_ends(roads)),"deck_ramp_clearance_m":DECK_CLEAR_M,"terrain_smoothing_sigma_m":8.0,"terrain_midpoint_mm_before":roughness(old),"terrain_midpoint_mm_after":roughness(base),"four_metre_midpoint_mm_before":measure(roads,old,4),"four_metre_midpoint_mm_after":measure(roads,fine,2)}
         classes=np.frombuffer(ter,np.uint8,n*n,5+2*n*n).reshape(n,n).repeat(2,0).repeat(2,1)
         from toadsmoor import crossing
         crossing_parts=crossing(roads,classes,fine)
+        # The generated underpass floor and its approach ribbons meet the open
+        # road at each end, so those ends follow the final terrain; the middle
+        # keeps the tunnel's solved height.
+        for o in crossing_parts:
+            if o.get("class")!="MeshRoad" or len(o.get("nodes",[]))<2:continue
+            nodes=o["nodes"];count=len(nodes)
+            for i,node in enumerate(nodes):
+                w=mesh_end_weight(i,count)
+                if w>0:node[2]=round(node[2]+float(sample(fine,node[0],node[1],2)-node[2])*w,3)
         raw=np.rint(np.clip(fine/scale,0,65535)).astype("<u2")
         changes={terrain_path:bytes([9])+struct.pack("<I",2*n)+raw.tobytes()+classes.tobytes()+ter[5+3*n*n:]}
         for k in paths:
@@ -211,8 +280,15 @@ def build(source,target):
                 if "position" in o:o["position"][2]=round(o["position"][2]+float(delta[0]),3)
             changes[k]=records(out)
         objects=root+"main/MissionGroup/level_objects/items.level.json";objs=lines(z.read(objects))
+        diagnostics["designed_objects_kept_at_source_elevation"]=sum(1 for o in objs if o.get("class")=="TSStatic" and o.get("name","").startswith(("bridge_","terrain_backdrop")))
+        diagnostics["meshroad_ends_regrounded"]=sum(1 for o in crossing_parts if o.get("class")=="MeshRoad")*2
+        
         for o in objs:
             if o["class"]=="TerrainBlock":o["squareSize"]=2
+        buildings=[o for o in objs if o.get("class")=="TSStatic" and o.get("position") and not o.get("name","").startswith(("bridge_","terrain_backdrop"))]
+        if buildings:
+            pts=np.array([o["position"] for o in buildings]);delta=dz(pts[:,0],pts[:,1])
+            for obj,shift in zip(buildings,delta):obj["position"][2]=round(obj["position"][2]+float(shift),3)
         changes[objects]=records(objs+crossing_parts)
         from open_edition import simple_material
         matkey=root+"art/roads/main.materials.json"
@@ -227,7 +303,7 @@ def build(source,target):
                     if "tunnel_t001_apron_" in o.get("shapeName",""):o["collisionType"]="None"
                 changes[name]=records(group)
         # Keep grounded objects with the new road. Retain designed speed tables and crossings.
-        for group in ("signs","traffic_calming","street_furniture","traffic_signals","PlayerDropPoints","parking_stops"):
+        for group in ("signs","traffic_calming","street_furniture","traffic_signals","PlayerDropPoints","parking_stops","barriers","gasStations","tunnels"):
             k=root+"main/MissionGroup/"+group+"/items.level.json"
             if k not in paths:continue
             objs=lines(z.read(k))
@@ -236,6 +312,30 @@ def build(source,target):
                 pts=np.array([o["position"] for o in relevant]);delta=dz(pts[:,0],pts[:,1])
                 for obj,shift in zip(relevant,delta):obj["position"][2]=round(obj["position"][2]+float(shift),3)
             changes[k]=records(objs)
+        # The canopy sits on the surveyed surface; smoothing moves that surface
+        # under every trunk, so every forest placement follows it.
+        for k in paths:
+            if k.startswith(root+"forest/") and k.endswith(".forest4.json"):
+                objs=lines(z.read(k))
+                if not objs:continue
+                pts=np.array([o["pos"] for o in objs]);delta=dz(pts[:,0],pts[:,1])
+                for obj,shift in zip(objs,delta):obj["pos"][2]=round(obj["pos"][2]+float(shift),3)
+                changes[k]=records(objs)
+        # BeamNG's parked traffic fills these bays, so they follow the ground too.
+        sites=root+"city.sites.json"
+        if sites in paths:
+            data=json.loads(z.read(sites))
+            for spot in data.get("parkingSpots",[]):
+                spot["pos"][2]=round(spot["pos"][2]+float(dz(spot["pos"][0],spot["pos"][1])),3)
+            changes[sites]=encoded(data)
+        # One sequence per junction, with UK timings and pedestrian gaps.
+        signals=root+"signals.json"
+        if signals in paths:
+            data,signal_diag=sequence_signals(json.loads(z.read(signals)),roads)
+            changes[signals]=encoded(data);diagnostics.update(signal_diag)
+        sky=root+"main/MissionGroup/sky_and_sun/items.level.json"
+        if sky in paths:
+            data=lines(z.read(sky));day_cycle(data);changes[sky]=records(data)
         src_report=root+"mapng_source/export_report.json"
         features=json.loads(z.read(src_report))["mapData"]["features"] if src_report in paths else json.loads(z.read(root+"data/mapped-features.json"))["features"]
         bad={"bsg_plate_"+sha256(name.encode()).hexdigest()[:14] for f in features if (name:=f.get("tags",{}).get("name","").strip()) and not street_name(name)}
@@ -248,7 +348,7 @@ def build(source,target):
         mat=root+"art/street_name_plates/main.materials.json";changes[mat]=encoded({k:v for k,v in json.loads(z.read(mat)).items() if k not in bad})
         for k in paths:
             if k.startswith("mod_info/") and k.endswith("/info.json"):
-                info=json.loads(z.read(k));info["version_string"]="0.4.0";info["message"]=f"Lidar terrain, two-metre road surface, {sum(counts.values())} street plates on {len(counts)} named streets.";changes[k]=encoded(info)
+                info=json.loads(z.read(k));info["version_string"]="0.4.1";info["message"]=f"Smooth lidar terrain, two-metre road surface, 8 cm kerbs, {sum(counts.values())} street plates on {len(counts)} named streets.";changes[k]=encoded(info)
             if k.startswith("mod_info/") and k.endswith("/ATTRIBUTION.md"):
                 changes[k]=(Path(__file__).parent/"ATTRIBUTION.md").read_bytes()
         packed=Path(temp)/"finished.zip"
