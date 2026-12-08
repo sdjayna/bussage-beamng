@@ -76,15 +76,15 @@ jobs:
           python open_edition.py "$BUILD_DIR/uk-signs.zip" "$BUILD_DIR/open-base.zip"
           python road_surface.py "$BUILD_DIR/open-base.zip" "$BUILD_DIR/graded.zip"
           python points_of_interest.py "$BUILD_DIR/graded.zip" "$BUILD_DIR/landmarks.zip"
-          python sign_inventory.py "$BUILD_DIR/landmarks.zip" "$BUILD_DIR/bussage-open-v0.3.0.zip" "$BUILD_DIR/dft-images"
-          sha256sum "$BUILD_DIR/bussage-open-v0.3.0.zip" > "$BUILD_DIR/SHA256SUMS.txt"
+          python sign_inventory.py "$BUILD_DIR/landmarks.zip" "$BUILD_DIR/bussage-open-v0.4.2.zip" "$BUILD_DIR/dft-images"
+          sha256sum "$BUILD_DIR/bussage-open-v0.4.2.zip" > "$BUILD_DIR/SHA256SUMS.txt"
 
       - name: Check the level ZIP
         run: |
           python - <<'PY'
           from zipfile import ZipFile
           import json, os
-          path = os.environ["BUILD_DIR"] + "/bussage-open-v0.3.0.zip"
+          path = os.environ["BUILD_DIR"] + "/bussage-open-v0.4.2.zip"
           with ZipFile(path) as z:
               assert z.testzip() is None
               root = next(n[:-9] for n in z.namelist() if n.startswith("levels/") and n.count("/") == 2 and n.endswith("/info.json"))
@@ -101,6 +101,6 @@ jobs:
           name: bussage-open-edition
           if-no-files-found: error
           path: |
-            build/bussage-open-v0.4.0.zip
+            build/bussage-open-v0.4.2.zip
             build/bussage-export.zip.mapng.json
             build/SHA256SUMS.txt

@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 from build import street_name
-from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight
+from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight, open_end_weight, ramp_length, mouth_blend, terrain_world, terrain_raw
 
 class RoadProfileTests(unittest.TestCase):
     def test_smoothing_preserves_steady_hill(self):
@@ -33,6 +33,17 @@ class RoadProfileTests(unittest.TestCase):
         self.assertEqual(sorted(round(float(p[0]),1) for p,_ in ends),[0.,20.])
         single=deck_ends([("one",section([(0,0,10),(10,0,10)]),True)])
         self.assertEqual(len(single),2)
+    def test_deck_chain_join_survives_centimetre_offset(self):
+        section=lambda points:[[x,y,z,5,2,0,0,1] for x,y,z in points]
+        roads=[("a",section([(0,0,10),(10,0,10)]),True),("b",section([(10.04,0,10.04),(20,0,10)]),True)]
+        ends=deck_ends(roads)
+        self.assertEqual(sorted(round(float(p[0]),1) for p,_ in ends),[0.,20.])
+    def test_terrain_frame_uses_the_level_block(self):
+        raw=np.array([0,32767,65474],dtype=np.float32)
+        world=terrain_world(raw,-1.165,234)
+        self.assertAlmostEqual(float(world[0]),-1.165)
+        self.assertAlmostEqual(float(world[-1]),232.613,places=2)
+        np.testing.assert_allclose(terrain_raw(world,-1.165,234),raw,atol=1e-3)
     def test_deck_ramp_leaves_terrain_below_the_deck_surface(self):
         self.assertEqual(deck_ramp_start(59.493),59.493-DECK_CLEAR_M)
         self.assertLess(deck_ramp_start(59.493),59.493)
@@ -43,6 +54,22 @@ class RoadProfileTests(unittest.TestCase):
         self.assertEqual(mesh_end_weight(4,20),0.)
         self.assertEqual(mesh_end_weight(15,20),0.)
         self.assertEqual(mesh_end_weight(10,20),0.)
+    def test_open_end_shift_fades_only_from_the_last_node(self):
+        self.assertEqual(open_end_weight(19,20),1.)
+        self.assertEqual(open_end_weight(18,20),.75)
+        self.assertEqual(open_end_weight(15,20),0.)
+        self.assertEqual(open_end_weight(0,20),0.)
+    def test_ramp_length_scales_with_the_mouth_gap(self):
+        self.assertEqual(ramp_length(.05,54),28)
+        self.assertEqual(ramp_length(3.892,54),49)
+        self.assertEqual(ramp_length(3.892,40),38)
+        self.assertEqual(ramp_length(6.57,52),50)
+        self.assertEqual(ramp_length(.05,10),8)
+    def test_mouth_blend_scales_with_the_mouth_gap(self):
+        self.assertEqual(mouth_blend(.05),6.)
+        self.assertAlmostEqual(mouth_blend(1.186),12.216,places=3)
+        self.assertEqual(mouth_blend(3.892),20.)
+        self.assertEqual(mouth_blend(0.),6.)
     def test_sign_names(self):
         for bad in ("Bus C67: College → Bussage → Stroud","40: Wotton-under-Edge - Stroud","A46 Road (England)","Stratford Park parkrun","Walk Around Stroud (The WAS Way)"):
             self.assertIsNone(street_name(bad))

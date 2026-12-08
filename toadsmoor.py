@@ -38,7 +38,7 @@ def crossing(roads,classes,fine):
             if ss is None:continue
             px,py=ss[:2];m=min(19,len(px)-1)
             if m<4:continue
-            heights=sample(fine,px,py,2)-1.2
+            heights=sample(fine,px,py,2)
             h0=line[endidx,2]+.045;h1=heights[m]+.018
             d=np.arange(m+1);t=d/m
             sign=-1 if endidx==0 else 1
@@ -53,7 +53,7 @@ def crossing(roads,classes,fine):
                 for j in range(iy-2,iy+3):
                     for k in range(ix-2,ix+3):
                         if math.hypot(k*2-4096-x0,j*2-4096-y0)<3.8:
-                            fine[j,k]=min(fine[j,k],z0+1.2-.12)
+                            fine[j,k]=min(fine[j,k],z0-.12)
     upper=next(nodes for name,nodes,_ in roads if name=="London_Road_38")
     v=np.array(upper);dist=np.r_[0,np.cumsum(np.hypot(*np.diff(v[:,:2],axis=0).T))]
     q=np.arange(0,dist[-1]+.5,.8);xx,yy,zz=[np.interp(q,dist,v[:,i]) for i in (0,1,2)]

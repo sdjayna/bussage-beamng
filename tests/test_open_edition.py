@@ -16,6 +16,7 @@ class OpenEditionTest(unittest.TestCase):
             with ZipFile(root/"in.zip","w") as src:
                 src.writestr(LEVEL+"mapng_source/export_report.json",json.dumps(report))
                 src.writestr(LEVEL+"art/terrains/terrain.ter",struct.pack("<BI",9,n)+bytes(3*n*n)+bytes(4))
+                src.writestr(LEVEL+"main/MissionGroup/level_objects/items.level.json",'{"class":"TerrainBlock","position":[0,0,-1.165],"maxHeight":234}\n')
                 src.writestr(LEVEL+"art/forest/managedItemData.json","{}")
                 src.writestr(LEVEL+"info.json",'{"roadRules":{"rightHandDrive":true}}')
                 src.writestr(LEVEL+"private-photo.jpg","excluded")

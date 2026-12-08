@@ -65,11 +65,14 @@ def build(source,target):
         n=struct.unpack_from("<I",terrain,1)[0]
         if terrain[0]!=9 or n!=2048:raise ValueError("Expected the 2048-sample Bussage terrain")
         ground=terrain[5:5+2*n*n]
+        block=next((o for o in lines(src.read(LEVEL+"main/MissionGroup/level_objects/items.level.json")) if o.get("class")=="TerrainBlock"),None)
+        if block is None:raise ValueError("Missing TerrainBlock")
+        base_z=float(block["position"][2]);max_height=float(block["maxHeight"])
         def grid(p):
             return ((p["lng"]-bounds["west"])/(bounds["east"]-bounds["west"])*n,(p["lat"]-bounds["south"])/(bounds["north"]-bounds["south"])*n)
         def elev(x,y):
             i=min(n-1,max(0,int(x)));j=min(n-1,max(0,int(y)))
-            return -1.2+struct.unpack_from("<H",ground,2*(j*n+i))[0]*232/65535
+            return base_z+struct.unpack_from("<H",ground,2*(j*n+i))[0]*(max_height/65536)
         layer=Image.new("L",(n,n),1);draw=ImageDraw.Draw(layer)
         woodland=[]
         source=ROOT/"sources"/"natural-england-habitats.geojson"
@@ -227,7 +230,7 @@ def build(source,target):
         save("info.json",enc(info))
         for name in ("ATTRIBUTION.md","LICENSE","MAPNG-LICENSE.txt"):out.writestr(META+name,(ROOT/name).read_bytes())
         out.writestr(META+"icon.jpg",(ROOT/"previews"/"bussage.jpg").read_bytes())
-        out.writestr(META+"info.json",enc({"title":info["title"],"version_string":"0.4.1","category_title":"Terrains, Levels, Maps","resource_category_id":9,"authors":["Bussage map contributors"],"tag_line":"Explore Bussage and Chalford in Gloucestershire","message":info["description"],"via":"https://github.com/sdjayna/bussage-beamng"}))
+        out.writestr(META+"info.json",enc({"title":info["title"],"version_string":"0.4.2","category_title":"Terrains, Levels, Maps","resource_category_id":9,"authors":["Bussage map contributors"],"tag_line":"Explore Bussage and Chalford in Gloucestershire","message":info["description"],"via":"https://github.com/sdjayna/bussage-beamng"}))
     print(f"{shapes} procedural geographic meshes, {sum(map(len,trees.values()))} trees ({added_woodland} planted in DWOOD), {len(data)} mapped features")
 
 if __name__=="__main__":
