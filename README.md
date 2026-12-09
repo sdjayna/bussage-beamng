@@ -6,7 +6,7 @@ An 8.192 km square of Gloucestershire around Bussage. Free Roam starts on The Ha
 
 ## Install
 
-Download **bussage-open-v0.4.2.zip** from the [playable release](https://github.com/sdjayna/bussage-beamng/releases/tag/v0.4.2). Copy the unopened ZIP into the current BeamNG user folder's `mods` directory. Select **Bussage and Chalford | Open Edition** in Free Roam. Mapped land use and Natural England habitats supply ground colours. A personal aerial-imagery edition can coexist under its separate level ID.
+Download **bussage-open-v0.4.3.zip** from the [playable release](https://github.com/sdjayna/bussage-beamng/releases/tag/v0.4.3). Copy the unopened ZIP into the current BeamNG user folder's `mods` directory. Select **Bussage and Chalford | Open Edition** in Free Roam. Mapped land use and Natural England habitats supply ground colours. A personal aerial-imagery edition can coexist under its separate level ID.
 
 ## What the build contains
 
@@ -22,7 +22,7 @@ Download **bussage-open-v0.4.2.zip** from the [playable release](https://github.
 | Backdrop | One 30 m mesh and nine tile textures |
 | Starts | 11, with previews from an original local road atlas |
 
-The road surface is fitted to the level's own terrain frame and a two-metre game grid after smoothing at sigma 8 m. Across ground-level roads, the 95th percentile deviation from the midpoint of a four-metre chord fell from 47.3 mm to 18.0 mm (median 18.5 to 8.2 mm; 99th 1,706.9 to 1,434.0 mm); within 600 m of Beaudesert from 58.2 to 22.2 mm (99th 188.7 to 114.8 mm). Terrain chord deviation fell from 245.5 to 58.2 mm at the 95th percentile (median 33.0 to 6.6 mm). Of the 76 bridge-deck mouths, 75 sit at or below their deck surface; the four open MeshRoad ends meet terrain within 2 mm. The 1,434 mm maximum is a short service-road stub climbing to a bridge deck. [Validation](VALIDATION.md)
+The road surface is fitted to the level's own terrain frame and a two-metre game grid after smoothing at sigma 8 m. Across ground-level roads, the 95th percentile deviation from the midpoint of a four-metre chord fell from 18.5 to 8.3 mm and the 99th from 47.3 to 18.1 mm; within 600 m of Beaudesert it fell from 25.2 to 9.9 mm at the 95th percentile and 58.2 to 22.4 mm at the 99th. Terrain chord deviation fell from 245.5 to 58.2 mm at the 95th percentile (median 33.0 to 6.6 mm). All 76 bridge-deck mouths sit 48-50 mm below their deck surface, none above; the four open MeshRoad ends meet terrain within 2 mm. The 1,358 mm maximum is a short service-road stub climbing to a bridge deck. [Validation](VALIDATION.md)
 
 ## Build from first principles
 
@@ -39,7 +39,7 @@ python uk_signs.py street-names.zip uk-signs.zip dft-images
 python open_edition.py uk-signs.zip open-base.zip
 python road_surface.py open-base.zip graded.zip
 python points_of_interest.py graded.zip landmarks.zip
-python sign_inventory.py landmarks.zip bussage-open-v0.4.2.zip dft-images
+python sign_inventory.py landmarks.zip bussage-open-v0.4.3.zip dft-images
 ```
 
 MapNG must be checked out at `01ba2a9`; the driver rejects any other build. Put the DfT warning, regulatory, information, speed-limit and traffic-calming JPG archives in `dft-images` with their supplied filenames. [DfT road sign artwork](https://www.gov.uk/guidance/traffic-sign-images) · [MapNG](https://github.com/nikkiluzader/mapng)
@@ -53,7 +53,10 @@ For a personal imagery build, pass `uk-signs.zip` directly to `road_surface.py`.
 Run `python -m unittest discover -s tests -v`. To measure the rendered kerb faces on the distribution itself, run the following command. It samples every four metres and reports how many profiles intersect a kerb on both sides. Open junctions and unkerbed verges need separate review.
 
 ```powershell
-python road_widths.py bussage-open-v0.4.2.zip The_Hawthorns The_Hawthorns_2 Tanglewood_Way The_Ridgeway Knapp_Lane
+python road_widths.py bussage-open-v0.4.3.zip The_Hawthorns The_Hawthorns_2 Tanglewood_Way The_Ridgeway Knapp_Lane
+python audit_surface.py bussage-open-v0.4.3.zip --gate --datasheet road-datasheet.csv
 ```
+
+`audit_surface.py` reads the shipped ZIP, measures every deck mouth, the facet change between consecutive two-metre segments and crossfall, and fails on a lip, a mouth deeper than 80 mm, a mouth off the 50 mm clearance by more than 5 mm, facet p95 above 1.0 deg, facet p99 above 2.0 deg, or crossfall p99 above 5.0%. The build workflow runs the same gate on every push and uploads the report and per-road datasheet.
 
 [Road width, surface and signage checks](VALIDATION.md) · [Sources for higher-fidelity reconstruction](DATA_SOURCES.md)

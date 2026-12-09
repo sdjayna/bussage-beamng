@@ -91,7 +91,7 @@ The report is JSON, one file per route, with the map revision and SHA-256 copied
 
 ## Build
 
-The ZIP is built by `drive_recorder.py` in the repository root, from the `drive_recorder/` directory. It is a pure-Python zip of three files, no BeamNG export step, so it can be rebuilt and checked on this Mac without the game.
+The ZIP will be built by `drive_recorder.py` in the repository root, from the `drive_recorder/` directory. It is a pure-Python zip of three files, no BeamNG export step, so it can be rebuilt and checked on this Mac without the game.
 
 ## Gate
 
