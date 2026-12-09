@@ -37,6 +37,21 @@ The surface audit reads the shipped ZIP, not the pre-build export: 76 mouths, 21
 
 This statistic describes terrain geometry. Tyre, suspension and seat acceleration need separate in-game measurements. BeamNG returned 3.96 m minimum centreline headroom on the sampled underpass profile. The historic bridge figure is 3.6 m.
 
+## Traffic profile on the candidate
+
+The traffic candidate (9 December 2026) embeds 34 DfT count points that sit inside the 8,192 m square. Thirty-three have a complete 07:00-18:00 count; one A46 point uses its road-type average shape and is marked modelled. Every 24-hour curve sums to the point's annual average daily flow within 2 vehicles/hour. The daytime proportions come from the local manual count. The night proportions come from DfT TRA0307 2025 weekday automatic-counter data: 80.7% of the day passes in 07:00-18:00 and 19.3% in 19:00-06:00.
+
+| Count point | Road | AADF (year) | Peak | 02:00 |
+| --- | --- | ---: | ---: | ---: |
+| 92146 | A419, London Road | 7,093 (2023) | 571 at 08:00 | 19 |
+| 75012 | A46 | 20,511 (2018) | 1,675 at 08:00 | 55 |
+| 801923 | Claypits Lane | 80 (2018) | 8.2 at 15:00 | 0.2 |
+| 947218 | Dr Middletons Road | 137 (2019) | 22.8 at 15:00 | 0.4 |
+
+Flow is measured in vehicles/hour. The hook converts it to active cars at one per minute of flow, with at least one above 1 vehicle/hour and none below. The player's traffic amount is the ceiling. Rural day-of-week indices are stored (Saturday 0.900, Sunday 0.791 of an average day; weekdays 1.017-1.110), but the game clock exposes hour only, so the live hook uses the average-day curve.
+
+The hook is tested against stubbed traffic and time APIs on Lua 5.4 and 5.5, and its generated level Lua compiles and selects a real profile position. It has not run in BeamNG on Windows. The next gate is a drive at 08:00, 18:00 and 02:00 on the A419, recording active traffic count and observed flow before the candidate can enter a release.
+
 The sign pass removes 2,106 bend boards inferred by the generator, replaces one inferred sign, places three sign assemblies at mapped nodes with recorded bearings, and adds a reconstructed low-bridge warning on each Knapp Lane approach: five placed assemblies in total. The 11 ft 9 in legend comes from the mapped restriction. The metric legend and post positions are reconstructed. Junction signs and street plates elsewhere include generated placements. [Sign inventory and provenance](sign_locations.json)
 
 On BeamNG 0.40.6.0 the 0.3.0 scene contained all five new sign assemblies and nine native points of interest. A separate Santa Fe started on the north approach and drove south under both crossings with throttle and steering inputs, passing the south portal at about 4.4 m/s. This check exercised the private edition built from the same road and sign passes. The open edition was separately checked for native fast travel, preview images and underpass collision geometry. The 0.4.3 lidar build repeats the same passes and awaits the same in-game drive.

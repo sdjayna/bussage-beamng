@@ -14,6 +14,8 @@ Natural England's Priority Habitats Inventory supplies the woodland polygons tha
 
 The canopy's land-cover test uses ESA WorldCover 2021, © ESA WorldCover project, containing modified Copernicus Sentinel data processed by the WorldCover consortium, under CC BY 4.0. [ESA WorldCover](https://worldcover2021.esa.int/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
+Traffic profiles derive from Department for Transport road traffic statistics: count-point locations, annual average daily flow, raw counts, TRA0306 day-of-week indices and TRA0307 time-of-day distribution. They are Crown copyright, Department for Transport, licensed under the Open Government Licence v3.0. [Road traffic statistics](https://roadtraffic.dft.gov.uk) · [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)
+
 Terrain heights contain Environment Agency information © Environment Agency, licensed under the Open Government Licence v3.0. Mapterhorn supplied the English LiDAR terrain tiles used at 4 m per sample. The terrain was resampled for the game's two-metre grid. [Environment Agency LiDAR Composite DTM](https://environment.data.gov.uk/dataset/13787b9a-26a4-4775-8523-806d13af58fc) · [Mapterhorn source catalogue](https://mapterhorn.com/attribution/)
 
 MapNG by Nikki Luzader generated the procedural geographic meshes. Its MIT notice is in MAPNG-LICENSE.txt. The public edition draws its ground colours from mapped land use. Native stock asset references resolve through the player's BeamNG.drive installation. Personal map exports can include separately licensed ground imagery. [MapNG](https://github.com/nikkiluzader/mapng)

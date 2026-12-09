@@ -55,6 +55,9 @@ jobs:
           python -m compileall -q .
           node --check vegetation.cjs
           node --check mapng_export.mjs
+          sudo apt-get update -qq
+          sudo apt-get install -y lua5.4
+          lua5.4 tests/traffic_hook_test.lua
 
       - name: Fetch DfT sign artwork
         run: |
@@ -79,6 +82,9 @@ jobs:
           python sign_inventory.py "$BUILD_DIR/landmarks.zip" "$BUILD_DIR/bussage-open-v0.4.3.zip" "$BUILD_DIR/dft-images"
           sha256sum "$BUILD_DIR/bussage-open-v0.4.3.zip" > "$BUILD_DIR/SHA256SUMS.txt"
 
+      - name: Build the traffic candidate
+        run: python traffic_profile.py "$BUILD_DIR/bussage-open-v0.4.3.zip" "$BUILD_DIR/bussage-traffic-v0.4.3.zip"
+
       - name: Check the level ZIP
         run: |
           python - <<'PY'
@@ -93,7 +99,14 @@ jobs:
               assert terrain["size"] == 4096
               assert len(info["spawnPoints"]) == 11
               assert root + "data/mapped-features.json" in z.namelist()
-          print(path, os.path.getsize(path))
+          candidate = os.environ["BUILD_DIR"] + "/bussage-traffic-v0.4.3.zip"
+          with ZipFile(candidate) as z:
+              assert z.testzip() is None
+              assert root + "traffic_profile.json" in z.namelist()
+              lua = z.read(root + "mainLevel.lua").decode()
+              assert "function M.onUpdate" in lua
+              assert lua.count("{cp=") == 34
+          print(path, os.path.getsize(path), candidate, os.path.getsize(candidate))
           PY
 
       - name: Audit the surface
@@ -105,6 +118,7 @@ jobs:
           if-no-files-found: error
           path: |
             build/bussage-open-v0.4.3.zip
+            build/bussage-traffic-v0.4.3.zip
             build/bussage-export.zip.mapng.json
             build/SHA256SUMS.txt
             build/surface-audit.json

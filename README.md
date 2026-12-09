@@ -24,6 +24,14 @@ Download **bussage-open-v0.4.3.zip** from the [playable release](https://github.
 
 The road surface is fitted to the level's own terrain frame and a two-metre game grid after smoothing at sigma 8 m. Across ground-level roads, the 95th percentile deviation from the midpoint of a four-metre chord fell from 18.5 to 8.3 mm and the 99th from 47.3 to 18.1 mm; within 600 m of Beaudesert it fell from 25.2 to 9.9 mm at the 95th percentile and 58.2 to 22.4 mm at the 99th. Terrain chord deviation fell from 245.5 to 58.2 mm at the 95th percentile (median 33.0 to 6.6 mm). All 76 bridge-deck mouths sit 48-50 mm below their deck surface, none above; the four open MeshRoad ends meet terrain within 2 mm. The 1,358 mm maximum is a short service-road stub climbing to a bridge deck. [Validation](VALIDATION.md)
 
+## Traffic by time of day
+
+The traffic candidate carries 34 measured DfT count-point profiles inside the square. Thirty-three have a complete 07:00-18:00 manual count; one A46 point uses its road-type average shape. Each curve sums to that point's annual average daily flow. Daytime shape comes from the local count; the 19:00-06:00 shape comes from DfT's 2025 automatic-counter distribution, where 80.7% of the day passes in 07:00-18:00 and 19.3% in the other 12 hours.
+
+At 08:00 the A419 at London Road measures 571 vehicles/hour (count point 92146, AADF 7,093 in 2023); the A46 measures 1,675 (count point 75012, AADF 20,511 in 2018). Claypits Lane peaks at 8.2 vehicles/hour at 15:00 (count point 801923, AADF 80 in 2018). At 02:00 the A419 falls to 19 vehicles/hour and Claypits Lane to 0.2.
+
+The level hook converts measured flow to active cars: one car per minute of flow, at least one above 1 vehicle/hour, none below. The player's traffic amount is the ceiling, so the map reduces traffic at night and on quiet lanes but never exceeds the player's setting. The candidate is `bussage-traffic-v0.4.3.zip` in the CI artifact, separate from the v0.4.3 release. Its `mainLevel.lua` hook is tested against stubs on Lua 5.4 and 5.5 but has not yet run in BeamNG on Windows. Day-of-week rural indices (Saturday 0.90, Sunday 0.79 of an average day) are recorded in `traffic_profile.json`, but game time exposes the hour only, so they are not selected live. [Traffic profile data](traffic_profile.json)
+
 ## Build from first principles
 
 Every input is public. MapNG at commit `01ba2a9` generates terrain from Mapterhorn lidar, ESA WorldCover and OpenStreetMap; the repo supplies the DfT sign archives. `map-settings.json` fixes the square, resolution and build, and `mapng-options.json` fixes the content settings. No fixture or reduced export stands in for the real area.
@@ -40,11 +48,12 @@ python open_edition.py uk-signs.zip open-base.zip
 python road_surface.py open-base.zip graded.zip
 python points_of_interest.py graded.zip landmarks.zip
 python sign_inventory.py landmarks.zip bussage-open-v0.4.3.zip dft-images
+python traffic_profile.py bussage-open-v0.4.3.zip bussage-traffic-v0.4.3.zip
 ```
 
 MapNG must be checked out at `01ba2a9`; the driver rejects any other build. Put the DfT warning, regulatory, information, speed-limit and traffic-calming JPG archives in `dft-images` with their supplied filenames. [DfT road sign artwork](https://www.gov.uk/guidance/traffic-sign-images) · [MapNG](https://github.com/nikkiluzader/mapng)
 
-The **Build open edition** workflow runs the same sequence on every push to `main` and on manual dispatch. It uploads the ZIP, its MapNG provenance and `SHA256SUMS.txt` as the `bussage-open-edition` artifact.
+The **Build open edition** workflow runs the same sequence on every push to `main` and on manual dispatch. It uploads the release ZIP, the traffic candidate, its MapNG provenance and `SHA256SUMS.txt` as the `bussage-open-edition` artifact.
 
 For a personal imagery build, pass `uk-signs.zip` directly to `road_surface.py`. Use a distinct output filename. Confirm source imagery rights before distributing a personal build. [Credits and data licences](ATTRIBUTION.md)
 
