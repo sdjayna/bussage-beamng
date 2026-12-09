@@ -227,7 +227,8 @@ def annotate_file(source, profile_path):
 def build(source, destination):
     if destination.exists():
         raise ValueError("Choose a new destination")
-    profile = json.loads(PROFILE.read_text())
+    profile_bytes = PROFILE.read_bytes()
+    profile = json.loads(profile_bytes)
     hook = HOOK.read_text()
     with TemporaryDirectory(dir=destination.parent) as tmp, ZipFile(source) as archive:
         roads = read_roads(archive)
@@ -235,7 +236,7 @@ def build(source, destination):
         root = next(n[:-9] for n in archive.namelist()
                     if n.startswith("levels/") and n.count("/") == 2 and n.endswith("/info.json"))
         changes = {
-            root + "traffic_profile.json": json.dumps(profile, ensure_ascii=False, indent=1).encode(),
+            root + "traffic_profile.json": profile_bytes,
             root + "mainLevel.lua": main_level(profile, roads, hook),
         }
         packed = Path(tmp) / "traffic.zip"
