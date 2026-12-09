@@ -80,6 +80,58 @@ def ramp_length(gap,count):
 def mouth_blend(gap):
     """A deck-mouth pad blends back to the surrounding ground by this radius."""
     return max(6.,min(20.,6.+6.*max(0.,gap-RAMP_GAP_M)))
+def mouth_pads(fine, roads, hard_only=False):
+    """Meet every deck mouth at the deck clearance; the nearest end wins a shared cell.
+
+    A pad is a hard clamp within 2.5 m of a deck end and a blend back to the
+    surrounding ground beyond it. Two ends closer than the blend radius write
+    the same cells; applying them in sequence let a later, lower end overwrite
+    an earlier end's hard zone and open a lip or a drop. Every cell therefore
+    takes the target of the end nearest to it. The hard radius is wider than
+    the bilinear reach of a mouth sample (sqrt(2) metres on a two-metre grid),
+    so every cell a mouth samples sits at the target.
+
+    `hard_only` reasserts just the 2.5 m clamp. The tunnel cut lowers ground
+    under its approach ribbons after `fit`; this call keeps that lowering out
+    of the mouth without touching ground beyond the clamp.
+    """
+    ends = deck_ends(roads)
+    if not ends:
+        return fine
+    n = len(fine)
+    nearest = np.full((n, n), np.inf, np.float32)
+    winner = np.full((n, n), -1, np.int16)
+    targets = np.array([end[2] - DECK_CLEAR_M for end, _ in ends], np.float32)
+    blends = np.array([mouth_blend(float(target) - float(sample(fine, end[0], end[1], 2)))
+                       for target, (end, _) in zip(targets, ends)], np.float32)
+    for index, (end, _) in enumerate(ends):
+        ci, cj = round((end[0] + 4096) / 2), round((end[1] + 4096) / 2)
+        limit = 2.5 if hard_only else float(blends[index])
+        radius = int(math.ceil(limit / 2))
+        for dj in range(-radius, radius + 1):
+            for di in range(-radius, radius + 1):
+                j, i = cj + dj, ci + di
+                if i < 0 or j < 0 or i >= n or j >= n:
+                    continue
+                dist = math.hypot(i * 2 - 4096 - end[0], j * 2 - 4096 - end[1])
+                if dist > limit or dist >= nearest[j, i]:
+                    continue
+                nearest[j, i] = dist
+                winner[j, i] = index
+    active = winner >= 0
+    index = winner[active].astype(np.intp)
+    target = targets[index]
+    if hard_only:
+        fine[active] = target
+    else:
+        distance = nearest[active]
+        blend = blends[index]
+        fade = np.where(distance <= 2.5, 1.,
+                        np.clip((blend - distance) / (blend - 2.5), 0, 1))
+        fine[active] = target + (fine[active] - target) * (1. - fade)
+    return fine
+
+
 def deck_ends(roads):
     """The outer ends of connected bridge-deck chains, with their outward slope."""
     sections=[nodes for _,nodes,deck in roads if deck and len(nodes)>=2]
@@ -230,21 +282,7 @@ def fit(old,roads):
     # clearance and blends back to the surrounding ground. A bridge with no
     # road approach (Stanton's Bridge, Bismore Bridge) needs its abutment
     # ground raised, not just a hill levelled.
-    for end,slope in ends:
-        ci,cj=round((end[0]+4096)/2),round((end[1]+4096)/2)
-        target=end[2]-DECK_CLEAR_M
-        blend=mouth_blend(target-float(sample(fine,end[0],end[1],2)))
-        radius=int(math.ceil(blend/2))
-        for dj in range(-radius,radius+1):
-            for di in range(-radius,radius+1):
-                j,i=cj+dj,ci+di
-                if i<0 or j<0 or i>=n or j>=n:continue
-                dist=math.hypot(di*2,dj*2)
-                if dist>blend:continue
-                fade=1. if dist<=2.5 else max(0.,(blend-dist)/(blend-2.5))
-                if fade>0:
-                    fine[j,i]=target+(fine[j,i]-target)*(1.-fade)
-    return fine
+    return mouth_pads(fine, roads)
 def measure(roads,terrain,step):
     errors={"network":[],"school":[]}
     for name,nodes,deck in roads:
@@ -286,6 +324,9 @@ def build(source,target):
         classes=np.frombuffer(ter,np.uint8,n*n,5+2*n*n).reshape(n,n).repeat(2,0).repeat(2,1)
         from toadsmoor import crossing
         crossing_parts=crossing(roads,classes,fine)
+        # The tunnel cut lowers ground under its approach ribbons; keep that
+        # lowering out of the 2.5 m hard zone at every deck mouth.
+        mouth_pads(fine,roads,hard_only=True)
         # Only the open ends meet terrain. The floor portals join the approach
         # starts at the same height, so tapering those would pull the tunnel
         # floor away from its approaches. The overbridge is a deck above ground

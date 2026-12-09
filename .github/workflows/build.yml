@@ -96,6 +96,9 @@ jobs:
           print(path, os.path.getsize(path))
           PY
 
+      - name: Audit the surface
+        run: python audit_surface.py "$BUILD_DIR/bussage-open-v0.4.2.zip" --out "$BUILD_DIR/surface-audit.json" --datasheet "$BUILD_DIR/road-datasheet.csv" --gate
+
       - uses: actions/upload-artifact@v4
         with:
           name: bussage-open-edition
@@ -104,3 +107,5 @@ jobs:
             build/bussage-open-v0.4.2.zip
             build/bussage-export.zip.mapng.json
             build/SHA256SUMS.txt
+            build/surface-audit.json
+            build/road-datasheet.csv

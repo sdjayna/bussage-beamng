@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 from build import street_name
-from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight, open_end_weight, ramp_length, mouth_blend, terrain_world, terrain_raw
+from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight, open_end_weight, ramp_length, mouth_blend, mouth_pads, terrain_world, terrain_raw
 
 class RoadProfileTests(unittest.TestCase):
     def test_smoothing_preserves_steady_hill(self):
@@ -70,6 +70,33 @@ class RoadProfileTests(unittest.TestCase):
         self.assertAlmostEqual(mouth_blend(1.186),12.216,places=3)
         self.assertEqual(mouth_blend(3.892),20.)
         self.assertEqual(mouth_blend(0.),6.)
+    def test_mouth_pads_let_the_nearest_end_win_a_shared_cell(self):
+        # Two deck ends six metres apart, 200 mm different in height, share
+        # pad cells. Applied in sequence the lower end overwrote the higher
+        # end's hard zone and opened a lip; the nearest end must win.
+        y=-4075.6
+        section=lambda points:[[x,y,z,5,2,0,0,1] for x,y,z in points]
+        field=np.full((64,64),10.05,np.float32)
+        roads=[("lip",section([(-4075.2,y,10.05),(-4069.2,y,10.25)]),True)]
+        mouth_pads(field,roads)
+        self.assertAlmostEqual(float(sample(field,-4075.2,y,2)),10.0,places=4)
+        self.assertAlmostEqual(float(sample(field,-4069.2,y,2)),10.2,places=4)
+    def test_hard_mouth_pads_reassert_the_clamp_after_a_lowering(self):
+        # The tunnel cut lowers ground under its approach ribbons after fit.
+        # The hard clamp must survive that lowering, and touch nothing beyond
+        # 2.5 m.
+        y=-4075.6
+        section=lambda points:[[x,y,z,5,2,0,0,1] for x,y,z in points]
+        field=np.full((64,64),10.05,np.float32)
+        roads=[("lip",section([(-4075.2,y,10.05),(-4069.2,y,10.25)]),True)]
+        mouth_pads(field,roads)
+        for dj in (0,1):
+            for di in (0,1):
+                field[10+dj,10+di]-=.036
+        field[20,20]=5.
+        mouth_pads(field,roads,hard_only=True)
+        self.assertAlmostEqual(float(sample(field,-4075.2,y,2)),10.0,places=4)
+        self.assertEqual(float(field[20,20]),5.)
     def test_sign_names(self):
         for bad in ("Bus C67: College → Bussage → Stroud","40: Wotton-under-Edge - Stroud","A46 Road (England)","Stratford Park parkrun","Walk Around Stroud (The WAS Way)"):
             self.assertIsNone(street_name(bad))
