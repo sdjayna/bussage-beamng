@@ -230,7 +230,7 @@ def build(source,target):
         save("info.json",enc(info))
         for name in ("ATTRIBUTION.md","LICENSE","MAPNG-LICENSE.txt"):out.writestr(META+name,(ROOT/name).read_bytes())
         out.writestr(META+"icon.jpg",(ROOT/"previews"/"bussage.jpg").read_bytes())
-        out.writestr(META+"info.json",enc({"title":info["title"],"version_string":"0.4.2","category_title":"Terrains, Levels, Maps","resource_category_id":9,"authors":["Bussage map contributors"],"tag_line":"Explore Bussage and Chalford in Gloucestershire","message":info["description"],"via":"https://github.com/sdjayna/bussage-beamng"}))
+        out.writestr(META+"info.json",enc({"title":info["title"],"version_string":"0.4.3","category_title":"Terrains, Levels, Maps","resource_category_id":9,"authors":["Bussage map contributors"],"tag_line":"Explore Bussage and Chalford in Gloucestershire","message":info["description"],"via":"https://github.com/sdjayna/bussage-beamng"}))
     print(f"{shapes} procedural geographic meshes, {sum(map(len,trees.values()))} trees ({added_woodland} planted in DWOOD), {len(data)} mapped features")
 
 if __name__=="__main__":

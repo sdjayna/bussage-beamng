@@ -454,7 +454,7 @@ def build(source,target):
         mat=root+"art/street_name_plates/main.materials.json";changes[mat]=encoded({k:v for k,v in json.loads(z.read(mat)).items() if k not in bad})
         for k in paths:
             if k.startswith("mod_info/") and k.endswith("/info.json"):
-                info=json.loads(z.read(k));info["version_string"]="0.4.2";info["message"]=f"Smooth lidar terrain, two-metre road surface, 8 cm kerbs, {sum(counts.values())} street plates on {len(counts)} named streets.";changes[k]=encoded(info)
+                info=json.loads(z.read(k));info["version_string"]="0.4.3";info["message"]=f"Smooth lidar terrain, flush bridge mouths, two-metre road surface, 8 cm kerbs, {sum(counts.values())} street plates on {len(counts)} named streets.";changes[k]=encoded(info)
             if k.startswith("mod_info/") and k.endswith("/ATTRIBUTION.md"):
                 changes[k]=(Path(__file__).parent/"ATTRIBUTION.md").read_bytes()
         packed=Path(temp)/"finished.zip"
