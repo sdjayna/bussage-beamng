@@ -1,5 +1,5 @@
 {
- "schema": 1,
+ "schema": 2,
  "generated": "2026-12-09",
  "source": {
   "local_counts": "DfT raw counts, manual 07:00-18:00, Gloucestershire local authority 70",
@@ -103,7 +103,9 @@
     0
    ],
    "peak_hour": 15,
-   "peak_vph": 8.2
+   "peak_vph": 8.2,
+   "host": "Claypits_Lane",
+   "host_offset_m": 0.0
   },
   {
    "cp": 78037,
@@ -168,7 +170,9 @@
     1
    ],
    "peak_hour": 8,
-   "peak_vph": 650.4
+   "peak_vph": 650.4,
+   "host": "London_Road",
+   "host_offset_m": 0.2
   },
   {
    "cp": 92146,
@@ -233,7 +237,9 @@
     1
    ],
    "peak_hour": 8,
-   "peak_vph": 570.9
+   "peak_vph": 570.9,
+   "host": "London_Road",
+   "host_offset_m": 1.0
   },
   {
    "cp": 966380,
@@ -298,7 +304,9 @@
     1
    ],
    "peak_hour": 8,
-   "peak_vph": 63.0
+   "peak_vph": 63.0,
+   "host": "Thrupp_Lane",
+   "host_offset_m": 2.8
   },
   {
    "cp": 810937,
@@ -363,7 +371,9 @@
     1
    ],
    "peak_hour": 9,
-   "peak_vph": 57.3
+   "peak_vph": 57.3,
+   "host": "Reservoir_Road",
+   "host_offset_m": 2.3
   },
   {
    "cp": 810701,
@@ -428,7 +438,9 @@
     1
    ],
    "peak_hour": 16,
-   "peak_vph": 48.3
+   "peak_vph": 48.3,
+   "host": "Spider_Lane",
+   "host_offset_m": 2.8
   },
   {
    "cp": 947218,
@@ -493,7 +505,9 @@
     1
    ],
    "peak_hour": 15,
-   "peak_vph": 22.8
+   "peak_vph": 22.8,
+   "host": "Dr_Middletons_Road",
+   "host_offset_m": 0.3
   },
   {
    "cp": 947211,
@@ -558,7 +572,9 @@
     1
    ],
    "peak_hour": 17,
-   "peak_vph": 158.0
+   "peak_vph": 158.0,
+   "host": "Churchfield_Road",
+   "host_offset_m": 2.1
   },
   {
    "cp": 807951,
@@ -623,7 +639,9 @@
     1
    ],
    "peak_hour": 8,
-   "peak_vph": 703.4
+   "peak_vph": 703.4,
+   "host": "Cirencester_Road",
+   "host_offset_m": 2.5
   },
   {
    "cp": 942095,
@@ -688,7 +706,9 @@
     1
    ],
    "peak_hour": 8,
-   "peak_vph": 272.7
+   "peak_vph": 272.7,
+   "host": "Butt_Street",
+   "host_offset_m": 1.2
   },
   {
    "cp": 803438,
@@ -753,7 +773,9 @@
     1
    ],
    "peak_hour": 17,
-   "peak_vph": 531.4
+   "peak_vph": 531.4,
+   "host": "Ryeleaze_Road",
+   "host_offset_m": 4.2
   },
   {
    "cp": 947238,
@@ -818,7 +840,9 @@
     1
    ],
    "peak_hour": 10,
-   "peak_vph": 26.3
+   "peak_vph": 26.3,
+   "host": "Friday_Street",
+   "host_offset_m": 1.7
   },
   {
    "cp": 28681,
@@ -883,7 +907,9 @@
     2
    ],
    "peak_hour": 8,
-   "peak_vph": 1046.9
+   "peak_vph": 1046.9,
+   "host": "Dr_Newton_s_Way",
+   "host_offset_m": 2.2
   },
   {
    "cp": 803429,
@@ -948,7 +974,9 @@
     1
    ],
    "peak_hour": 16,
-   "peak_vph": 275.8
+   "peak_vph": 275.8,
+   "host": "Folly_Lane",
+   "host_offset_m": 2.8
   },
   {
    "cp": 930515,
@@ -1013,7 +1041,9 @@
     1
    ],
    "peak_hour": 18,
-   "peak_vph": 248.7
+   "peak_vph": 248.7,
+   "host": "Folly_Lane",
+   "host_offset_m": 0.5
   },
   {
    "cp": 801927,
@@ -1078,7 +1108,9 @@
     1
    ],
    "peak_hour": 12,
-   "peak_vph": 15.9
+   "peak_vph": 15.9,
+   "host": "Gypsy_Lane",
+   "host_offset_m": 2.3
   },
   {
    "cp": 8235,
@@ -1143,7 +1175,9 @@
     3
    ],
    "peak_hour": 17,
-   "peak_vph": 1505.9
+   "peak_vph": 1505.9,
+   "host": "Rowcroft_Retreat",
+   "host_offset_m": 1.2
   },
   {
    "cp": 75012,
@@ -1208,7 +1242,9 @@
     3
    ],
    "peak_hour": 8,
-   "peak_vph": 1675.1
+   "peak_vph": 1675.1,
+   "host": "Bath_Road",
+   "host_offset_m": 3.1
   },
   {
    "cp": 808312,
@@ -1273,7 +1309,9 @@
     1
    ],
    "peak_hour": 17,
-   "peak_vph": 165.4
+   "peak_vph": 165.4,
+   "host": "Culver_Hill",
+   "host_offset_m": 3.2
   },
   {
    "cp": 27999,
@@ -1338,7 +1376,9 @@
     3
    ],
    "peak_hour": 17,
-   "peak_vph": 1590.6
+   "peak_vph": 1590.6,
+   "host": "Beeches_Green",
+   "host_offset_m": 3.7
   },
   {
    "cp": 803428,
@@ -1403,7 +1443,9 @@
     1
    ],
    "peak_hour": 8,
-   "peak_vph": 125.4
+   "peak_vph": 125.4,
+   "host": "Kitesnest_Lane",
+   "host_offset_m": 3.9
   },
   {
    "cp": 78036,
@@ -1468,7 +1510,9 @@
     2
    ],
    "peak_hour": 14,
-   "peak_vph": 1173.6
+   "peak_vph": 1173.6,
+   "host": "Bath_Road",
+   "host_offset_m": 1.7
   },
   {
    "cp": 947131,
@@ -1533,7 +1577,9 @@
     1
    ],
    "peak_hour": 8,
-   "peak_vph": 219.7
+   "peak_vph": 219.7,
+   "host": "Slad_Road",
+   "host_offset_m": 3.5
   },
   {
    "cp": 28263,
@@ -1598,7 +1644,9 @@
     2
    ],
    "peak_hour": 8,
-   "peak_vph": 1104.1
+   "peak_vph": 1104.1,
+   "host": "Bath_Road",
+   "host_offset_m": 7.2
   },
   {
    "cp": 947236,
@@ -1663,7 +1711,9 @@
     1
    ],
    "peak_hour": 18,
-   "peak_vph": 23.5
+   "peak_vph": 23.5,
+   "host": "Frome_Park_Road",
+   "host_offset_m": 4.7
   },
   {
    "cp": 16472,
@@ -1728,7 +1778,9 @@
     3
    ],
    "peak_hour": 8,
-   "peak_vph": 1347.7
+   "peak_vph": 1347.7,
+   "host": "A46",
+   "host_offset_m": 3.5
   },
   {
    "cp": 57638,
@@ -1793,7 +1845,9 @@
     1
    ],
    "peak_hour": 16,
-   "peak_vph": 619.1
+   "peak_vph": 619.1,
+   "host": "Dudbridge_Road",
+   "host_offset_m": 5.7
   },
   {
    "cp": 47124,
@@ -1858,7 +1912,9 @@
     2
    ],
    "peak_hour": 16,
-   "peak_vph": 878.1
+   "peak_vph": 878.1,
+   "host": "Cainscross_Road",
+   "host_offset_m": 0.2
   },
   {
    "cp": 57667,
@@ -1923,7 +1979,9 @@
     2
    ],
    "peak_hour": 15,
-   "peak_vph": 879.7
+   "peak_vph": 879.7,
+   "host": "Stratford_Road",
+   "host_offset_m": 3.1
   },
   {
    "cp": 6495,
@@ -1988,7 +2046,9 @@
     2
    ],
    "peak_hour": 16,
-   "peak_vph": 921.7
+   "peak_vph": 921.7,
+   "host": "Painswick_Road",
+   "host_offset_m": 5.2
   },
   {
    "cp": 46509,
@@ -2053,7 +2113,9 @@
     2
    ],
    "peak_hour": 16,
-   "peak_vph": 951.3
+   "peak_vph": 951.3,
+   "host": "Stroud_Road",
+   "host_offset_m": 6.1
   },
   {
    "cp": 808010,
@@ -2118,7 +2180,9 @@
     1
    ],
    "peak_hour": 17,
-   "peak_vph": 53.0
+   "peak_vph": 53.0,
+   "host": "Northfield_Road",
+   "host_offset_m": 4.1
   },
   {
    "cp": 947243,
@@ -2183,7 +2247,9 @@
     1
    ],
    "peak_hour": 17,
-   "peak_vph": 38.5
+   "peak_vph": 38.5,
+   "host": "Churchill_Road",
+   "host_offset_m": 9.0
   },
   {
    "cp": 947240,
@@ -2248,7 +2314,16 @@
     1
    ],
    "peak_hour": 8,
-   "peak_vph": 14.2
+   "peak_vph": 14.2,
+   "host": "Lower_Street",
+   "host_offset_m": 8.3
   }
- ]
+ ],
+ "road_groups": {
+  "count": 30,
+  "objects": 467,
+  "length_m": 42583.1,
+  "segment_m": 40.0,
+  "segments": 1244
+ }
 }

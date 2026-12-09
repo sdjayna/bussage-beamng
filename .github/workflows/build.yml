@@ -103,8 +103,14 @@ jobs:
           with ZipFile(candidate) as z:
               assert z.testzip() is None
               assert root + "traffic_profile.json" in z.namelist()
+              profile = json.loads(z.read(root + "traffic_profile.json"))
+              assert profile["schema"] == 2
+              assert profile["road_groups"]["count"] == 30
+              assert profile["road_groups"]["segments"] == 1244
               lua = z.read(root + "mainLevel.lua").decode()
               assert "function M.onUpdate" in lua
+              assert "function M.nearestRoad" in lua
+              assert "local R = {" in lua
               assert lua.count("{cp=") == 34
           print(path, os.path.getsize(path), candidate, os.path.getsize(candidate))
           PY

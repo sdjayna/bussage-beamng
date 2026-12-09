@@ -1,4 +1,5 @@
--- Bussage measured traffic. P is embedded above by traffic_profile.py.
+-- Bussage measured traffic. P and R are embedded above by traffic_profile.py.
+-- Pick the nearest measured named road, then the nearest count point on it.
 -- One active vehicle per minute of measured flow, capped by the player's traffic amount.
 -- Every call is guarded: if traffic, time or the player is missing, stock traffic stays untouched.
 local M = {}
@@ -12,7 +13,48 @@ function M.hour(time)
   return ((time + 0.5) % 1) * 24
 end
 
+function M.nearestRoad(segments, x, y)
+  if type(segments) ~= "table" then return nil end
+  x, y = tonumber(x), tonumber(y)
+  if not x or not y then return nil end
+  local best, bd = nil, math.huge
+  for i = 1, #segments do
+    local s = segments[i]
+    local dx, dy = s[3] - s[1], s[4] - s[2]
+    local length2 = dx * dx + dy * dy
+    local t = 0
+    if length2 > 0 then
+      t = ((x - s[1]) * dx + (y - s[2]) * dy) / length2
+      if t < 0 then t = 0 elseif t > 1 then t = 1 end
+    end
+    local px, py = s[1] + t * dx, s[2] + t * dy
+    local d = (px - x) * (px - x) + (py - y) * (py - y)
+    if d < bd then best, bd = s[5], d end
+  end
+  if best then return best, math.sqrt(bd) end
+  return nil
+end
+
+function M.pickOnRoad(profiles, group, x, y)
+  if type(profiles) ~= "table" then return nil end
+  group, x, y = tonumber(group), tonumber(x), tonumber(y)
+  if not group or not x or not y then return nil end
+  local best, bd = nil, math.huge
+  for i = 1, #profiles do
+    local p = profiles[i]
+    if p.g == group then
+      local dx, dy = p.x - x, p.y - y
+      local d = dx * dx + dy * dy
+      if d < bd or (d == bd and (p.yr or 0) > (best.yr or 0)) then
+        best, bd = p, d
+      end
+    end
+  end
+  return best
+end
+
 function M.pick(profiles, x, y)
+  if type(profiles) ~= "table" then return nil end
   x, y = tonumber(x), tonumber(y)
   if not x or not y then return nil end
   local best, bd = nil, math.huge
@@ -127,9 +169,15 @@ function M.onUpdate(dt)
   if not pos then return end
   local hour = hourNow()
   if not hour then return end
-  local profile = M.pick(P, pos.x, pos.y)
+  if not P then return end
+  local profile
+  if R then
+    local group = M.nearestRoad(R, pos.x, pos.y)
+    if group then profile = M.pickOnRoad(P, group, pos.x, pos.y) end
+  end
+  if not profile then profile = M.pick(P, pos.x, pos.y) end
   if not profile then return end
-  local vph = profile.v[math.floor(hour % 24) + 1]
+  local vph = profile.v[math.floor((hour + 1e-6) % 24) + 1]
   local target = M.target(vph, cap)
   if not target then return end
   state.target = target
