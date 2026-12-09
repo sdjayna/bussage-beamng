@@ -169,6 +169,38 @@ def path_samples(nodes):
     dx,dy=np.gradient(x),np.gradient(y)
     norm=np.maximum(.0001,np.hypot(dx,dy))
     return x,y,dx/norm,dy/norm,width
+CROWN_PCT=.025
+def crown(fine, profiles):
+    """Restore a 2.5% carriageway crown after the across-way solve.
+
+    The solve pulls the surrounding hillside back into the road, and a
+    symmetric crown is invisible to a left-right crossfall statistic. The
+    centreline therefore rises by the crown height and the edges stay on the
+    fitted surface: a triangular profile of 2.5% of half-width. The top is
+    smoothed along the road so a width change does not add a longitudinal
+    step. Cells near a deck mouth are later overwritten by the mouth pad.
+    """
+    total=np.zeros_like(fine);weights=np.zeros_like(fine);n=len(fine)
+    for x,y,dx,dy,half,h,grade,cross in profiles:
+        top=profile(CROWN_PCT*half)
+        cx=np.rint((x+4096)/2).astype(int);cy=np.rint((y+4096)/2).astype(int)
+        radius=int(np.ceil((float(np.max(half))+1.)/2))
+        for oy in range(-radius,radius+1):
+            for ox in range(-radius,radius+1):
+                i,j=cx+ox,cy+oy
+                rx,ry=i*2-4096-x,j*2-4096-y
+                along=rx*dx+ry*dy;side=np.abs(ry*dx-rx*dy)
+                edge=np.clip((half+.5-side)/.5,0,1)
+                fade=edge*edge*(3-2*edge)
+                w=np.maximum(0,1-np.abs(along)/2.1)*fade
+                height=top*np.clip(1-side/np.maximum(half,1.e-6),0,1)
+                good=(w>0)&(i>=0)&(i<n)&(j>=0)&(j<n)
+                ji=(j[good],i[good]);weight=w[good]
+                np.add.at(total,ji,weight*height[good])
+                np.add.at(weights,ji,weight)
+    active=weights>0
+    fine[active]+=total[active]/weights[active]
+    return fine
 def fit(old,roads):
     # Heights are in world metres, decoded from the TerrainBlock's own frame, including across-grade edges.
     fine=double(old);n=len(fine)
@@ -237,6 +269,8 @@ def fit(old,roads):
         for a,b,weight in neighbours:
             change+=weight*((fine[jj-a,ii-b]+fine[jj+a,ii+b])*.5-center)
         fine[jj,ii]=center+rate*change
+    # Restore the crown after the solve, so the hillside cannot flatten it.
+    fine=crown(fine,profiles)
     # A bare-earth survey can see the valley underneath a bridge. Join each
     # ground approach to the actual deck elevation with a tangent ramp. A deck
     # split into several sections is one bridge: ramp only its outer ends, not

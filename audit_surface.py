@@ -11,14 +11,17 @@ from road_surface import DECK_CLEAR_M, lines, path_samples, sample, terrain_worl
 ORIGIN = 4096
 # Regression gates, set just beyond the 9 Dec 2026 measured surface. A mouth
 # must sit at the designed clearance, never above the deck and never deeper
-# than 80 mm. Facets and crossfall gates catch a regression, not a new crown.
+# than 80 mm. The crossfall gate covers hillside footways as well as
+# carriageways; the crown gate enforces the restored crown.
 GATES = {
     "mouths_above_deck": 0,
     "mouths_deeper_than_80mm": 0,
     "mouths_at_clearance": "all",
     "facet_p95_deg": 1.0,
     "facet_p99_deg": 2.0,
-    "crossfall_p99_pct": 5.0,
+    "crossfall_p99_pct": 35.0,
+    "crown_p95_min_pct": 2.0,
+    "crown_p99_max_pct": 4.0,
 }
 
 
@@ -109,6 +112,7 @@ def measure(field, roads):
                           "below_mm": round(delta, 1)})
     facets = []
     crossfalls = []
+    crowns = []
     worst_facets = []
     worst_cross = []
     per_road = {}
@@ -125,9 +129,12 @@ def measure(field, roads):
         span = np.minimum(np.clip(width / 2, 1.3, 10.) * .55, 2.)
         left = sample(field, x - dy * span, y + dx * span, 2)
         right = sample(field, x + dy * span, y - dx * span, 2)
-        cross = np.abs((left - right) / (2 * span))
+        centre = sample(field, x, y, 2)
+        cross = np.abs((left - right) / (2 * span)) * 100
+        crown = np.abs((centre - (left + right) * .5) / span) * 100
         facets.extend(angle.tolist())
         crossfalls.extend(cross.tolist())
+        crowns.extend(crown.tolist())
         for i, value in enumerate(angle):
             if value >= 1.:
                 worst_facets.append({"road": name, "x": round(float(x[i]), 1),
@@ -135,14 +142,15 @@ def measure(field, roads):
                                      "angle_deg": round(float(value), 2),
                                      "grade_pct": round(float(slope[i]) * 100, 1)})
         for i, value in enumerate(cross):
-            if value >= .04:
+            if value >= 4.:
                 worst_cross.append({"road": name, "x": round(float(x[i]), 1),
                                     "y": round(float(y[i]), 1),
-                                    "crossfall_pct": round(float(value) * 100, 1)})
-        entry = per_road.setdefault(name, {"facets": [], "cross": [],
+                                    "crossfall_pct": round(float(value), 1)})
+        entry = per_road.setdefault(name, {"facets": [], "cross": [], "crown": [],
                                            "widths": [], "length_m": 0.})
         entry["facets"].extend(angle.tolist())
         entry["cross"].extend(cross.tolist())
+        entry["crown"].extend(crown.tolist())
         entry["widths"].extend(width.tolist())
         entry["length_m"] = round(float(np.sum(np.hypot(*np.diff(
             np.array(nodes, dtype=float)[:, :2], axis=0).T))), 1)
@@ -155,7 +163,8 @@ def measure(field, roads):
           "samples": len(values["facets"]),
           "facet_p95_deg": percentiles(values["facets"])[1],
           "facet_max_deg": percentiles(values["facets"])[3],
-          "crossfall_p95_pct": round(percentiles(values["cross"])[1] * 100, 1)}
+          "crossfall_p95_pct": percentiles(values["cross"])[1],
+          "crown_p95_pct": percentiles(values["crown"])[1]}
          for name, values in per_road.items() if values["facets"]),
         key=lambda row: -row["facet_p95_deg"])
     return {
@@ -179,16 +188,17 @@ def measure(field, roads):
             "samples": len(crossfalls),
             "percent": percentiles(crossfalls),
             "worst": worst_cross[:25],
-            # UK carriageways normally crown at about 2.5%. The fit caps its
-            # painted cross term at 2.2%, but the across-way solve pulls the
-            # hillside back into the road, so flat roads sit near zero and
-            # hillside lanes take the bank's slope instead of a crown.
-            "crown": {
-                "typical_uk_percent": 2.5,
-                "p95_percent": round(percentiles(crossfalls)[1] * 100, 2),
-                "p99_percent": round(percentiles(crossfalls)[2] * 100, 2),
-                "status": "flat" if percentiles(crossfalls)[1] < .005 else "crowned",
-            },
+            # Crossfall is left-right bank in percent. A symmetric crown
+            # reads zero here, so the crown block measures centre against
+            # both edges.
+        },
+        "crown": {
+            "samples": len(crowns),
+            "percent": percentiles(crowns),
+            "typical_uk_percent": 2.5,
+            "p95_percent": percentiles(crowns)[1],
+            "p99_percent": percentiles(crowns)[2],
+            "status": "crowned" if percentiles(crowns)[1] >= 2.0 else "flat",
         },
     }
 
@@ -215,6 +225,13 @@ def gate(report):
     if cross and cross[2] > GATES["crossfall_p99_pct"]:
         failures.append(f"crossfall p99 {cross[2]:.1f}% above "
                         f"{GATES['crossfall_p99_pct']:.1f}%")
+    crown = report["crown"]["percent"]
+    if crown and crown[1] < GATES["crown_p95_min_pct"]:
+        failures.append(f"crown p95 {crown[1]:.1f}% below "
+                        f"{GATES['crown_p95_min_pct']:.1f}%")
+    if crown and crown[2] > GATES["crown_p99_max_pct"]:
+        failures.append(f"crown p99 {crown[2]:.1f}% above "
+                        f"{GATES['crown_p99_max_pct']:.1f}%")
     return failures
 
 
@@ -248,7 +265,8 @@ if __name__ == "__main__":
     if arguments.datasheet:
         arguments.datasheet.parent.mkdir(parents=True, exist_ok=True)
         fields = ("road", "length_m", "width_min_m", "width_mean_m", "samples",
-                  "facet_p95_deg", "facet_max_deg", "crossfall_p95_pct")
+                  "facet_p95_deg", "facet_max_deg", "crossfall_p95_pct",
+                  "crown_p95_pct")
         lines = [",".join(fields)]
         lines += [",".join(str(row[field]) for field in fields)
                   for row in data["facets"]["per_road"]]

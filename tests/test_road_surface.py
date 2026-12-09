@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
 from build import street_name
-from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight, open_end_weight, ramp_length, mouth_blend, mouth_pads, terrain_world, terrain_raw
+from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight, open_end_weight, ramp_length, mouth_blend, mouth_pads, terrain_world, terrain_raw, crown
 
 class RoadProfileTests(unittest.TestCase):
     def test_smoothing_preserves_steady_hill(self):
@@ -25,6 +25,34 @@ class RoadProfileTests(unittest.TestCase):
         result=smooth(plane,8.,4.)
         self.assertLess(abs(result[32,32]-100.),.08)
         self.assertGreater(roughness(result)[2],roughness(plane)[2])
+    def test_crown_restores_a_two_and_a_half_percent_centre(self):
+        # A straight 5.5 m road on flat ground, sampled across arbitrary
+        # offsets from the 2 m grid. Bilinear sampling smooths the crest, so
+        # the audit sees a distribution near the design rather than the exact
+        # triangle. The verge beyond half-width plus the edge blend stays put.
+        x=np.arange(-4088.,-4036.,1.)
+        values=[]
+        for k in range(81):
+            yc=-4076.+k*.025
+            y=np.full(len(x),yc)
+            profiles=[np.stack((x,y,np.ones(len(x)),np.zeros(len(x)),
+                                np.full(len(x),2.75),np.full(len(x),100.),
+                                np.zeros(len(x)),np.zeros(len(x))))]
+            field=np.full((64,64),100.,np.float32)
+            res=crown(field,profiles)
+            span=min(2.75*.55,2.)
+            centre=float(sample(res,-4062.,yc,2))
+            left=float(sample(res,-4062.,yc+span,2))
+            right=float(sample(res,-4062.,yc-span,2))
+            values.append(abs((centre-(left+right)*.5)/span)*100)
+            if k==0:
+                self.assertAlmostEqual(float(sample(res,-4062.,yc+6.,2)),
+                                       100.,places=4)
+                self.assertGreater(centre,100.04)
+                self.assertLess(centre,100.07)
+        self.assertGreater(float(np.percentile(values,50)),1.0)
+        self.assertGreater(float(np.percentile(values,95)),2.2)
+        self.assertLess(float(np.percentile(values,99)),2.6)
     def test_deck_chain_ramps_only_at_outer_ends(self):
         section=lambda points:[[x,y,z,5,2,0,0,1] for x,y,z in points]
         roads=[("a",section([(0,0,10),(10,0,10)]),True),("b",section([(10,0,10),(20,0,10)]),True)]
