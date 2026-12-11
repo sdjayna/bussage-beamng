@@ -170,6 +170,8 @@ def path_samples(nodes):
     norm=np.maximum(.0001,np.hypot(dx,dy))
     return x,y,dx/norm,dy/norm,width
 CROWN_PCT=.025
+ROAD_SMOOTH_SIGMA_M=8.
+GROUND_TOL_M=.25
 def crown(fine, profiles):
     """Restore a 2.5% carriageway crown after the across-way solve.
 
@@ -201,6 +203,89 @@ def crown(fine, profiles):
     active=weights>0
     fine[active]+=total[active]/weights[active]
     return fine
+def road_smoothing(fine, roads, sigma_m=ROAD_SMOOTH_SIGMA_M):
+    """Low-pass each ground carriageway along its length after the crown.
+
+    The exported DecalRoad nodes sample this field, so smoothing the corridor
+    smooths the spline the car drives on. A Gaussian of sigma 8 m removes the
+    one- and two-node kinks the lidar fit leaves without flattening a hill:
+    a steady grade passes through unchanged. Deck mouths are reasserted later
+    by the ramp and pad passes, so this pass never decides a bridge height.
+    """
+    total=np.zeros_like(fine);weights=np.zeros_like(fine);n=len(fine)
+    for name,nodes,deck in roads:
+        if deck:
+            continue
+        pts=path_samples(nodes)
+        if pts is None:
+            continue
+        x,y,dx,dy,width=pts
+        s=sigma_m;rad=int(np.ceil(3*s))
+        k=np.exp(-.5*(np.arange(-rad,rad+1)/s)**2);k/=k.sum()
+        # Extend the sampled path beyond both ends along its tangents, so the
+        # Gaussian sees the real continuation of the road rather than a
+        # mirrored end. A dip 2.6 m from a junction would otherwise keep half
+        # its depth; the delta is still applied only inside the corridor.
+        back_x=x[0]-dx[0]*np.arange(rad,0,-1)
+        back_y=y[0]-dy[0]*np.arange(rad,0,-1)
+        fore_x=x[-1]+dx[-1]*np.arange(1,rad+1)
+        fore_y=y[-1]+dy[-1]*np.arange(1,rad+1)
+        ex=np.r_[back_x,x,fore_x];ey=np.r_[back_y,y,fore_y]
+        h=sample(fine,ex,ey,2)
+        # Detrend on the road itself. A steady grade must pass through
+        # unchanged; the residual is then smoothed with reflection at the
+        # extended boundary, which is now real terrain, not an extrapolation.
+        idx=np.arange(len(x),dtype=float)
+        if len(x)>=2:
+            grade,offset=np.polyfit(idx,h[rad:rad+len(x)],1)
+        else:
+            grade=0.;offset=float(h[rad])
+        trend=grade*(np.arange(len(ex),dtype=float)-rad)+offset
+        residual=h-trend
+        padded=np.pad(residual,rad,mode="reflect")
+        delta=np.convolve(padded,k,"valid")+trend-h
+        # Cumulative distance along the extended path, so each cell can take
+        # the longitudinal delta at its own along-road position. Averaging the
+        # deltas of neighbouring samples would only partly cancel a short
+        # bump; this cancels it exactly and keeps the lateral crown profile.
+        dist=np.r_[0,np.cumsum(np.hypot(np.diff(ex),np.diff(ey)))]
+        half=np.clip(width/2,1.3,10.)
+        cx=np.rint((x+4096)/2).astype(int);cy=np.rint((y+4096)/2).astype(int)
+        radius=int(np.ceil((float(np.max(half))+.5)/2))
+        for oy in range(-radius,radius+1):
+            for ox in range(-radius,radius+1):
+                i,j=cx+ox,cy+oy
+                rx,ry=i*2-4096-x,j*2-4096-y
+                along=rx*dx+ry*dy;side=np.abs(ry*dx-rx*dy)
+                edge=np.clip((half+.5-side)/.5,0,1)
+                fade=edge*edge*(3-2*edge)
+                alongw=np.maximum(0,1-np.abs(along)/2.1)
+                w=alongw*fade
+                good=(w>0)&(i>=0)&(i<n)&(j>=0)&(j<n)
+                ji=(j[good],i[good]);weight=w[good]
+                dcell=np.interp(dist[rad:rad+len(x)][good]+along[good],
+                                dist,delta)
+                np.add.at(total,ji,weight*dcell)
+                np.add.at(weights,ji,weight)
+    active=weights>0
+    fine[active]+=total[active]/weights[active]
+    return fine
+def node_heights(fine, old, nodes):
+    """Ground nodes take the fitted field; elevated nodes keep their source.
+
+    The old code added `fitted - source` to every node, which preserved
+    MapNG's own coarse elevation error. A ground node therefore sat up to
+    metres off the field the audit measured, and the car drove that residual.
+    A node within GROUND_TOL_M of the source terrain is ground-level and takes
+    the field height exactly. A node further away is a structure (embankment,
+    retaining wall or deck approach) and keeps its source height plus the
+    terrain shift.
+    """
+    v=np.array(nodes,dtype=float)
+    fitted=sample(fine,v[:,0],v[:,1],2)
+    source=sample(old,v[:,0],v[:,1],4)
+    ground=np.abs(v[:,2]-source)<=GROUND_TOL_M
+    return np.where(ground,fitted,v[:,2]+(fitted-source))
 def fit(old,roads):
     # Heights are in world metres, decoded from the TerrainBlock's own frame, including across-grade edges.
     fine=double(old);n=len(fine)
@@ -271,6 +356,8 @@ def fit(old,roads):
         fine[jj,ii]=center+rate*change
     # Restore the crown after the solve, so the hillside cannot flatten it.
     fine=crown(fine,profiles)
+    # Smooth each carriageway along its length before any node samples it.
+    fine=road_smoothing(fine,roads)
     # A bare-earth survey can see the valley underneath a bridge. Join each
     # ground approach to the actual deck elevation with a tangent ramp. A deck
     # split into several sections is one bridge: ramp only its outer ends, not
@@ -354,7 +441,7 @@ def build(source,target):
                 if o.get("class")=="DecalRoad" and o.get("drivability",0)>0 and len(o.get("nodes",[]))>=2:
                     roads.append((o["__parent"],o["nodes"],bool(o.get("overObjects",False)) or o["__parent"]=="London_Road_38"))
         fine=fit(base,roads)
-        diagnostics={"roads":len(roads),"protected_deck_sections":sum(deck for _,_,deck in roads),"deck_ramp_ends":len(deck_ends(roads)),"deck_ramp_clearance_m":DECK_CLEAR_M,"terrain_smoothing_sigma_m":8.0,"terrain_midpoint_mm_before":roughness(old),"terrain_midpoint_mm_after":roughness(base),"four_metre_midpoint_mm_before":measure(roads,old,4),"four_metre_midpoint_mm_after":measure(roads,fine,2)}
+        diagnostics={"roads":len(roads),"protected_deck_sections":sum(deck for _,_,deck in roads),"deck_ramp_ends":len(deck_ends(roads)),"deck_ramp_clearance_m":DECK_CLEAR_M,"terrain_smoothing_sigma_m":8.0,"road_smoothing_sigma_m":ROAD_SMOOTH_SIGMA_M,"terrain_midpoint_mm_before":roughness(old),"terrain_midpoint_mm_after":roughness(base),"four_metre_midpoint_mm_before":measure(roads,old,4),"four_metre_midpoint_mm_after":measure(roads,fine,2)}
         classes=np.frombuffer(ter,np.uint8,n*n,5+2*n*n).reshape(n,n).repeat(2,0).repeat(2,1)
         from toadsmoor import crossing
         crossing_parts=crossing(roads,classes,fine)
@@ -395,9 +482,9 @@ def build(source,target):
                 if o.get("class")=="DecalRoad" and o.get("__parent")=="London_Road_38":
                     o["overObjects"]=True
                 if o.get("class")!="DecalRoad" or not o.get("nodes") or o.get("overObjects"):continue
-                pts=np.array(o["nodes"]);delta=dz(pts[:,0],pts[:,1])
-                for node,shift in zip(o["nodes"],delta):node[2]=round(node[2]+float(shift),3)
-                if "position" in o:o["position"][2]=round(o["position"][2]+float(delta[0]),3)
+                heights=node_heights(fine,old,o["nodes"])
+                for node,height in zip(o["nodes"],heights):node[2]=round(float(height),3)
+                if "position" in o:o["position"][2]=round(float(heights[0]),3)
             changes[k]=records(out)
         objects=root+"main/MissionGroup/level_objects/items.level.json";objs=lines(z.read(objects))
         diagnostics["designed_objects_kept_at_source_elevation"]=sum(1 for o in objs if o.get("class")=="TSStatic" and o.get("name","").startswith(("bridge_","terrain_backdrop")))

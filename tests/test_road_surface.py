@@ -1,7 +1,13 @@
 import unittest
 import numpy as np
 from build import street_name
-from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight, open_end_weight, ramp_length, mouth_blend, mouth_pads, terrain_world, terrain_raw, crown
+from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight, open_end_weight, ramp_length, mouth_blend, mouth_pads, terrain_world, terrain_raw, crown, road_smoothing, node_heights, ROAD_SMOOTH_SIGMA_M, GROUND_TOL_M
+
+
+def node_chords(nodes):
+    v = np.array(nodes, dtype=float)
+    chord = np.abs(v[1:-1, 2] - (v[:-2, 2] + v[2:, 2]) * .5) * 1000
+    return chord
 
 class RoadProfileTests(unittest.TestCase):
     def test_smoothing_preserves_steady_hill(self):
@@ -53,6 +59,70 @@ class RoadProfileTests(unittest.TestCase):
         self.assertGreater(float(np.percentile(values,50)),1.0)
         self.assertGreater(float(np.percentile(values,95)),2.2)
         self.assertLess(float(np.percentile(values,99)),2.6)
+    def test_ground_node_heights_sit_on_the_fitted_field(self):
+        # A ground road must not carry MapNG's own elevation error. The old
+        # delta shift preserved it, so the driven node sat off the fitted
+        # field and the car rode that residual.
+        old = np.full((64, 64), 100., np.float32)
+        fine = np.full((64, 64), 100.06, np.float32)
+        nodes = [[-4076., -4076., 100., 5.5, 2, 0, 0, 1],
+                 [-4073.4, -4076., 100., 5.5, 2, 0, 0, 1]]
+        heights = node_heights(fine, old, nodes)
+        np.testing.assert_allclose(heights, [100.06, 100.06], atol=5e-4)
+
+    def test_elevated_node_heights_keep_their_source(self):
+        # An embankment or deck approach stays above the terrain it crosses.
+        old = np.full((64, 64), 100., np.float32)
+        fine = np.full((64, 64), 100.06, np.float32)
+        nodes = [[-4076., -4076., 102., 5.5, 2, 0, 0, 1],
+                 [-4073.4, -4076., 102., 5.5, 2, 0, 0, 1]]
+        heights = node_heights(fine, old, nodes)
+        np.testing.assert_allclose(heights, [102.06, 102.06], atol=5e-4)
+        self.assertGreater(abs(heights[0] - float(sample(fine, -4076., -4076., 2))),
+                           1.9)
+
+    def test_node_heights_switch_at_the_ground_tolerance(self):
+        old = np.full((64, 64), 100., np.float32)
+        fine = np.full((64, 64), 100.06, np.float32)
+        near = [[-4076., -4076., 100. + GROUND_TOL_M * .5, 5.5, 2, 0, 0, 1]]
+        far = [[-4076., -4076., 100. + GROUND_TOL_M * 2, 5.5, 2, 0, 0, 1]]
+        self.assertAlmostEqual(float(node_heights(fine, old, near)[0]), 100.06,
+                               places=4)
+        self.assertAlmostEqual(float(node_heights(fine, old, far)[0]),
+                               100. + GROUND_TOL_M * 2 + .06, places=4)
+
+    def test_road_smoothing_reduces_a_rough_carriageway(self):
+        # A 5.2 m sine bump sampled at 2.6 m nodes makes a kinked spline.
+        # The 8 m corridor low-pass must flatten it without touching ground
+        # away from the carriageway.
+        yy, xx = np.mgrid[0:64, 0:64]
+        field = (100. + .02 * np.sin(2 * np.pi * (xx * 2 - 4096) / 5.2)
+                 ).astype(np.float32)
+        x = -4070. + np.arange(20) * 2.6
+        y = np.full(len(x), -4076.)
+        nodes = [[float(a), float(b), float(sample(field, a, b, 2)),
+                  5.5, 2, 0, 0, 1] for a, b in zip(x, y)]
+        before = float(np.percentile(node_chords(nodes), 95))
+        self.assertGreater(before, 15.)
+        result = road_smoothing(field.copy(), [("smooth", nodes, False)])
+        after_nodes = [[a, b, float(sample(result, a, b, 2)), 5.5, 2, 0, 0, 1]
+                       for a, b in zip(x, y)]
+        after = float(np.percentile(node_chords(after_nodes), 95))
+        self.assertLess(after, 10.)
+        self.assertAlmostEqual(float(sample(result, -4062., -4069., 2)),
+                               float(sample(field, -4062., -4069., 2)),
+                               places=4)
+
+    def test_road_smoothing_keeps_a_steady_hill(self):
+        yy, xx = np.mgrid[0:64, 0:64]
+        field = (100. + xx * .14 + yy * .07).astype(np.float32)
+        x = -4070. + np.arange(20) * 2.6
+        y = np.full(len(x), -4076.)
+        nodes = [[float(a), float(b), float(sample(field, a, b, 2)),
+                  5.5, 2, 0, 0, 1] for a, b in zip(x, y)]
+        result = road_smoothing(field.copy(), [("hill", nodes, False)])
+        np.testing.assert_allclose(result, field, atol=1e-3)
+
     def test_deck_chain_ramps_only_at_outer_ends(self):
         section=lambda points:[[x,y,z,5,2,0,0,1] for x,y,z in points]
         roads=[("a",section([(0,0,10),(10,0,10)]),True),("b",section([(10,0,10),(20,0,10)]),True)]

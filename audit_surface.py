@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 from zipfile import ZipFile
 import numpy as np
-from road_surface import DECK_CLEAR_M, lines, path_samples, sample, terrain_world
+from road_surface import DECK_CLEAR_M, GROUND_TOL_M, lines, mouth_blend, path_samples, sample, terrain_world
 
 ORIGIN = 4096
 # Regression gates, set just beyond the 9 Dec 2026 measured surface. A mouth
@@ -22,6 +22,10 @@ GATES = {
     "crossfall_p99_pct": 35.0,
     "crown_p95_min_pct": 2.0,
     "crown_p99_max_pct": 4.0,
+    "bump_angle_p95_deg": 0.6,
+    "bump_angle_p99_deg": 2.0,
+    "bump_chord_p95_mm": 15.0,
+    "bump_chord_p99_mm": 50.0,
 }
 
 
@@ -81,6 +85,59 @@ def percentiles(values):
     if not values:
         return []
     return [round(float(v), 2) for v in np.percentile(values, [50, 95, 99, 100])]
+
+
+def node_bumps(field, roads):
+    """Measure the exported node spline the car drives on.
+
+    The field audit samples the terrain grid; a DecalRoad node can sit off
+    that field because MapNG's own coarse elevation was preserved. This
+    metric reads the nodes themselves. Three kinds of node are excluded so
+    the gate covers ordinary ground carriageways: service roads and unnamed
+    `road_*` stubs, nodes standing off the field (embankments and deck
+    approaches), and nodes inside a deck-mouth pad, where the pad ramps the
+    ground to the designed clearance by design.
+    """
+    zones = []
+    for _, end, _ in deck_mouths(roads):
+        delta = float(sample(field, end[0], end[1], 2)) - end[2]
+        zones.append((end[0], end[1], mouth_blend(-(delta + DECK_CLEAR_M))))
+    angles = []
+    chords = []
+    elevated = 0
+    near_mouth = 0
+    excluded = 0
+    for name, nodes, deck in roads:
+        if deck or len(nodes) < 3 or name.startswith(("service_", "road_")):
+            continue
+        v = np.array(nodes, dtype=float)
+        d = np.hypot(*np.diff(v[:, :2], axis=0).T)
+        good = d > 0.05
+        if good.sum() < 2:
+            continue
+        ground = np.abs(v[:, 2]
+                        - sample(field, v[:, 0], v[:, 1], 2)) <= GROUND_TOL_M
+        near = np.zeros(len(v), dtype=bool)
+        for ex, ey, radius in zones:
+            near |= np.hypot(v[:, 0] - ex, v[:, 1] - ey) <= radius
+        elevated += int((~ground).sum())
+        near_mouth += int(near.sum())
+        excluded += int((~(ground & ~near)).sum())
+        keep = ground & ~near
+        slope = np.diff(v[:, 2]) / d
+        pairs = good[:-1] & good[1:] & keep[:-2] & keep[1:-1] & keep[2:]
+        angle = np.abs(np.degrees(np.arctan(slope[1:])
+                                  - np.arctan(slope[:-1])))[pairs]
+        chord = np.abs(v[1:-1, 2] - (v[:-2, 2] + v[2:, 2]) * .5) * 1000
+        angles.extend(angle.tolist())
+        chords.extend(chord[pairs].tolist())
+    return {
+        "samples": len(angles),
+        "excluded_nodes": {"total": excluded, "elevated": elevated,
+                            "deck_mouth": near_mouth},
+        "angle_deg": percentiles(angles),
+        "chord_mm": percentiles(chords),
+    }
 
 
 def sample_spans(nodes, step=2):
@@ -200,6 +257,7 @@ def measure(field, roads):
             "p99_percent": percentiles(crowns)[2],
             "status": "crowned" if percentiles(crowns)[1] >= 2.0 else "flat",
         },
+        "bumps": node_bumps(field, roads),
     }
 
 
@@ -232,6 +290,21 @@ def gate(report):
     if crown and crown[2] > GATES["crown_p99_max_pct"]:
         failures.append(f"crown p99 {crown[2]:.1f}% above "
                         f"{GATES['crown_p99_max_pct']:.1f}%")
+    bumps = report.get("bumps", {})
+    angle = bumps.get("angle_deg", [])
+    chord = bumps.get("chord_mm", [])
+    if angle and angle[1] > GATES["bump_angle_p95_deg"]:
+        failures.append(f"node angle p95 {angle[1]:.2f} deg above "
+                        f"{GATES['bump_angle_p95_deg']:.1f}")
+    if angle and angle[2] > GATES["bump_angle_p99_deg"]:
+        failures.append(f"node angle p99 {angle[2]:.2f} deg above "
+                        f"{GATES['bump_angle_p99_deg']:.1f}")
+    if chord and chord[1] > GATES["bump_chord_p95_mm"]:
+        failures.append(f"node chord p95 {chord[1]:.1f} mm above "
+                        f"{GATES['bump_chord_p95_mm']:.1f}")
+    if chord and chord[2] > GATES["bump_chord_p99_mm"]:
+        failures.append(f"node chord p99 {chord[2]:.1f} mm above "
+                        f"{GATES['bump_chord_p99_mm']:.1f}")
     return failures
 
 
