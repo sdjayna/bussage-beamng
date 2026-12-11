@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 from zipfile import ZipFile
 import numpy as np
-from road_surface import DECK_CLEAR_M, GROUND_TOL_M, is_carriageway, lines, mouth_blend, path_samples, sample, terrain_materials, terrain_world
+from road_surface import DECK_CLEAR_M, GROUND_TOL_M, REASSERT_END_M, is_carriageway, lines, mouth_blend, path_samples, sample, terrain_materials, terrain_world
 
 ORIGIN = 4096
 # Regression gates, set just beyond the 9 Dec 2026 measured surface. A mouth
@@ -172,7 +172,9 @@ def carriageway_crossfall(field, roads):
 
     The across-way solve diffused a hillside through the shoulder fade and
     tilted narrow lanes up to 44% across, spending tyre grip before the car
-    can turn. This metric gates the reasserted carriageway plane.
+    can turn. This metric gates the reasserted carriageway plane. Samples
+    inside the end taper are excluded: a junction keeps the blended surface
+    by design, and the node-bump gate still covers the nodes there.
     """
     zones = mouth_zones(field, roads)
     values = []
@@ -186,6 +188,8 @@ def carriageway_crossfall(field, roads):
         near = np.zeros(len(x), dtype=bool)
         for ex, ey, radius in zones:
             near |= np.hypot(x - ex, y - ey) <= radius
+        dist = np.r_[0, np.cumsum(np.hypot(np.diff(x), np.diff(y)))]
+        near |= np.minimum(dist, dist[-1] - dist) < REASSERT_END_M
         span = np.minimum(np.clip(width / 2, 1.3, 10.) * .55, 2.)
         left = sample(field, x - dy * span, y + dx * span, 2)
         right = sample(field, x + dy * span, y - dx * span, 2)

@@ -74,12 +74,13 @@ class CarriagewayGripTests(unittest.TestCase):
     @staticmethod
     def lane(name="High_Street_1", y=-4076.):
         return (name, [[-4000., y, 100., 5.5, 2, 0, 0, 1],
-                       [-3990., y, 100., 5.5, 2, 0, 0, 1]], False)
+                       [-3985., y, 100., 5.5, 2, 0, 0, 1],
+                       [-3970., y, 100., 5.5, 2, 0, 0, 1]], False)
 
     def test_a_flat_carriageway_reads_no_crossfall(self):
         field = np.full((64, 64), 100., np.float32)
         cross = carriageway_crossfall(field, [self.lane()])
-        self.assertEqual(cross["samples"], 4)
+        self.assertGreater(cross["samples"], 0)
         self.assertLess(cross["percent"][2], 0.1)
 
     def test_a_banked_carriageway_reads_its_crossfall(self):
@@ -94,9 +95,18 @@ class CarriagewayGripTests(unittest.TestCase):
         cross = carriageway_crossfall(field, [self.lane("footway_hill")])
         self.assertEqual(cross["samples"], 0)
 
+    def test_a_short_banked_lane_inside_the_end_taper_is_excluded(self):
+        yy, _ = np.mgrid[0:64, 0:64]
+        field = (100. + .3 * (yy * 2)).astype(np.float32)
+        road = ("High_Street_1", [[-4000., -4076., 100., 5.5, 2, 0, 0, 1],
+                                  [-3990., -4076., 100., 5.5, 2, 0, 0, 1]],
+                False)
+        cross = carriageway_crossfall(field, [road])
+        self.assertEqual(cross["samples"], 0)
+
     def test_asphalt_cover_counts_the_outer_tyre_line(self):
         classes = np.full((64, 64), 1, np.uint8)
-        classes[6:14, 40:60] = 5
+        classes[6:14, 40:64] = 5
         cover = ground_cover(classes, self.names, [self.lane()])
         self.assertGreater(cover["samples"], 0)
         self.assertEqual(cover["asphalt_pct_at_1_5_m"], 100.)

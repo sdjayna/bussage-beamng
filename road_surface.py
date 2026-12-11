@@ -372,14 +372,19 @@ def fit(old,roads):
                 along=rx*dx+ry*dy;side=ry*dx-rx*dy
                 shoulder=np.clip((half+4-abs(side))/3.2,0,1)
                 shoulder=shoulder*shoulder*(3-2*shoulder)
-                if taper is not None:shoulder=shoulder*taper
-                w=np.maximum(0,1-abs(along)/2.1)*shoulder
+                alongw=np.maximum(0,1-abs(along)/2.1)
+                w=alongw*shoulder
                 good=(w>0)&(i>=0)&(i<n)&(j>=0)&(j<n)
                 ji=(j[good],i[good]);weight=w[good]
                 z=h[good]+along[good]*grade[good]+side[good]*cross[good]
                 np.add.at(total,ji,weight*z)
                 np.add.at(weights,ji,weight)
                 np.maximum.at(blend,ji,shoulder[good])
+                if taper is not None:
+                    # Weight the end fade by the along-road kernel, so a cell
+                    # near a full-strength sample does not inherit its taper.
+                    np.add.at(taper_total,ji,alongw[good]*taper[good])
+                    np.add.at(taper_weight,ji,alongw[good])
     batch=np.concatenate(profiles,axis=1)
     for start in range(0,batch.shape[1],45000):paint(batch[:,start:start+45000])
     # Keep bridge and tunnel abutments at their original elevation and blend the approaches.
@@ -417,11 +422,13 @@ def fit(old,roads):
     # lane becomes a cut or fill rather than a banked surface.
     if carriageways:
         total=np.zeros_like(fine);weights=np.zeros_like(fine);blend=np.zeros_like(fine)
+        taper_total=np.zeros_like(fine);taper_weight=np.zeros_like(fine)
         cw=np.concatenate(carriageways,axis=1);tw=np.concatenate(tapers)
         for start in range(0,cw.shape[1],45000):
             paint(cw[:,start:start+45000],tw[start:start+45000])
         active=weights>0
-        fine[active]+=blend[active]*(total[active]/weights[active]-fine[active])
+        fade=taper_total/np.maximum(taper_weight,1.e-5)
+        fine[active]+=blend[active]*fade[active]*(total[active]/weights[active]-fine[active])
     # Restore the crown after the solve, so the hillside cannot flatten it.
     fine=crown(fine,profiles)
     # Smooth each carriageway along its length before any node samples it.

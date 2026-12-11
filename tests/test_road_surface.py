@@ -246,6 +246,16 @@ class CarriagewaySurfaceTests(unittest.TestCase):
         fine = fit(self.hillside(), [self.lane("footway_hill")])
         self.assertGreater(self.across(fine, -3995., -4000.), 20.)
 
+    def test_the_plane_reassert_fades_at_road_ends(self):
+        # Junction ends keep their blended surface, so the reassert fades
+        # over REASSERT_END_M at both ends; mid-road still holds the plane.
+        road = ("High_Street_1", [[-4000., -4000., 100., 5.5, 2, 0, 0, 1],
+                                  [-3980., -4000., 100., 5.5, 2, 0, 0, 1]],
+                False)
+        fine = fit(self.hillside(), [road])
+        self.assertGreater(self.across(fine, -3998., -4000.), 10.)
+        self.assertLess(self.across(fine, -3990., -4000.), 3.)
+
     def test_the_asphalt_band_covers_the_lane_and_the_shoulder(self):
         classes = np.full((128, 128), 1, np.uint8)
         band = asphalt_band(classes, [self.lane()], self.names)
