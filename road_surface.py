@@ -45,6 +45,15 @@ def terrain_world(raw,base_z,max_height):
 def terrain_raw(world,base_z,max_height):
     """Encode world metres into the 16-bit heightmap the block expects."""
     return (world-base_z)*(65536/max_height)
+def terrain_materials(ter,n):
+    """The material names stored after the terrain layer map."""
+    tail=ter[5+3*n*n:]
+    count=struct.unpack_from("<I",tail,0)[0]
+    names=[];o=4
+    for _ in range(count):
+        length=tail[o];o+=1
+        names.append(tail[o:o+length].decode());o+=length
+    return names
 def double(field):
     n=len(field);out=np.empty((2*n,2*n),np.float32)
     out[::2,::2]=field
@@ -171,7 +180,48 @@ def path_samples(nodes):
     return x,y,dx/norm,dy/norm,width
 CROWN_PCT=.025
 ROAD_SMOOTH_SIGMA_M=8.
+REASSERT_END_M=4.
 GROUND_TOL_M=.25
+ASPHALT_SHOULDER_M=1.5
+def is_carriageway(name):
+    """A driving lane, not a footway, path, service stub or deck chain."""
+    return not name.startswith(("service_", "road_", "footway_", "path_",
+                                "cycleway_", "bridleway_"))
+def asphalt_band(classes,roads,names,margin=ASPHALT_SHOULDER_M):
+    """Lay asphalt physics under every carriageway and a shoulder margin.
+
+    A DecalRoad is only a decal: BeamNG reads grip from the terrain
+    material's groundmodel beneath it. The export paints most carriageway
+    cells asphalt, but gaps at the centre and grass beyond the edge leave
+    the outer tyre on GRASS at speed. This pass paints the corridor plus
+    `margin` metres with the asphalt layer and preserves tunnel holes.
+    """
+    asphalt={index for index,name in enumerate(names)
+             if name in ("asphalt","Concrete")}
+    if not asphalt:
+        return classes
+    index=min(asphalt);n=len(classes)
+    for name,nodes,deck in roads:
+        if deck or not is_carriageway(name):
+            continue
+        pts=path_samples(nodes)
+        if pts is None:
+            continue
+        x,y,dx,dy,width=pts
+        half=np.clip(width/2,1.3,10.)
+        cx=np.rint((x+4096)/2).astype(int);cy=np.rint((y+4096)/2).astype(int)
+        radius=int(np.ceil((float(np.max(half))+margin+.5)/2))
+        for oy in range(-radius,radius+1):
+            for ox in range(-radius,radius+1):
+                i,j=cx+ox,cy+oy
+                rx,ry=i*2-4096-x,j*2-4096-y
+                along=rx*dx+ry*dy;side=np.abs(ry*dx-rx*dy)
+                w=np.maximum(0,1-np.abs(along)/2.1)
+                good=(w>0)&(side<=half+margin)&(i>=0)&(i<n)&(j>=0)&(j<n)
+                holes=classes[j[good],i[good]]==255
+                ji=(j[good][~holes],i[good][~holes])
+                classes[ji]=index
+    return classes
 def crown(fine, profiles):
     """Restore a 2.5% carriageway crown after the across-way solve.
 
@@ -290,7 +340,7 @@ def fit(old,roads):
     # Heights are in world metres, decoded from the TerrainBlock's own frame, including across-grade edges.
     fine=double(old);n=len(fine)
     total=np.zeros_like(fine);weights=np.zeros_like(fine);blend=np.zeros_like(fine)
-    profiles=[];protected=[]
+    profiles=[];carriageways=[];tapers=[];protected=[]
     for name,nodes,deck in roads:
         pts=path_samples(nodes)
         if pts is None:continue
@@ -305,8 +355,13 @@ def fit(old,roads):
         h=profile(h)
         cross=np.clip(profile((left-right)/(2*span)),-.022,.022)
         profiles.append(np.stack((x,y,dx,dy,half,h,np.gradient(h),cross)))
+        if is_carriageway(name):
+            carriageways.append(profiles[-1])
+            dist=np.r_[0,np.cumsum(np.hypot(np.diff(x),np.diff(y)))]
+            fade=np.clip(np.minimum(dist,dist[-1]-dist)/REASSERT_END_M,0,1)
+            tapers.append(fade*fade*(3-2*fade))
     if not profiles:raise ValueError("No drivable roads")
-    def paint(batch):
+    def paint(batch,taper=None):
         x,y,dx,dy,half,h,grade,cross=batch
         cx=np.rint((x+4096)/2).astype(int);cy=np.rint((y+4096)/2).astype(int)
         radius=int(np.ceil((max(half)+5)/2))
@@ -317,6 +372,7 @@ def fit(old,roads):
                 along=rx*dx+ry*dy;side=ry*dx-rx*dy
                 shoulder=np.clip((half+4-abs(side))/3.2,0,1)
                 shoulder=shoulder*shoulder*(3-2*shoulder)
+                if taper is not None:shoulder=shoulder*taper
                 w=np.maximum(0,1-abs(along)/2.1)*shoulder
                 good=(w>0)&(i>=0)&(i<n)&(j>=0)&(j<n)
                 ji=(j[good],i[good]);weight=w[good]
@@ -354,6 +410,18 @@ def fit(old,roads):
         for a,b,weight in neighbours:
             change+=weight*((fine[jj-a,ii-b]+fine[jj+a,ii+b])*.5-center)
         fine[jj,ii]=center+rate*change
+    # The across-way solve diffuses a hillside through the shoulder fade and
+    # tilts a narrow lane up to 44% across, which spends tyre grip before the
+    # car can turn. Reassert the carriageway plane after the solve; the
+    # shoulder fade still blends to the surrounding ground, so a hillside
+    # lane becomes a cut or fill rather than a banked surface.
+    if carriageways:
+        total=np.zeros_like(fine);weights=np.zeros_like(fine);blend=np.zeros_like(fine)
+        cw=np.concatenate(carriageways,axis=1);tw=np.concatenate(tapers)
+        for start in range(0,cw.shape[1],45000):
+            paint(cw[:,start:start+45000],tw[start:start+45000])
+        active=weights>0
+        fine[active]+=blend[active]*(total[active]/weights[active]-fine[active])
     # Restore the crown after the solve, so the hillside cannot flatten it.
     fine=crown(fine,profiles)
     # Smooth each carriageway along its length before any node samples it.
@@ -441,7 +509,7 @@ def build(source,target):
                 if o.get("class")=="DecalRoad" and o.get("drivability",0)>0 and len(o.get("nodes",[]))>=2:
                     roads.append((o["__parent"],o["nodes"],bool(o.get("overObjects",False)) or o["__parent"]=="London_Road_38"))
         fine=fit(base,roads)
-        diagnostics={"roads":len(roads),"protected_deck_sections":sum(deck for _,_,deck in roads),"deck_ramp_ends":len(deck_ends(roads)),"deck_ramp_clearance_m":DECK_CLEAR_M,"terrain_smoothing_sigma_m":8.0,"road_smoothing_sigma_m":ROAD_SMOOTH_SIGMA_M,"terrain_midpoint_mm_before":roughness(old),"terrain_midpoint_mm_after":roughness(base),"four_metre_midpoint_mm_before":measure(roads,old,4),"four_metre_midpoint_mm_after":measure(roads,fine,2)}
+        diagnostics={"roads":len(roads),"protected_deck_sections":sum(deck for _,_,deck in roads),"deck_ramp_ends":len(deck_ends(roads)),"deck_ramp_clearance_m":DECK_CLEAR_M,"terrain_smoothing_sigma_m":8.0,"road_smoothing_sigma_m":ROAD_SMOOTH_SIGMA_M,"reassert_end_m":REASSERT_END_M,"asphalt_shoulder_m":ASPHALT_SHOULDER_M,"terrain_midpoint_mm_before":roughness(old),"terrain_midpoint_mm_after":roughness(base),"four_metre_midpoint_mm_before":measure(roads,old,4),"four_metre_midpoint_mm_after":measure(roads,fine,2)}
         classes=np.frombuffer(ter,np.uint8,n*n,5+2*n*n).reshape(n,n).repeat(2,0).repeat(2,1)
         from toadsmoor import crossing
         crossing_parts=crossing(roads,classes,fine)
@@ -466,6 +534,7 @@ def build(source,target):
                 if w>0:
                     node[2]=round(node[2]+float(sample(fine,node[0],node[1],2)-node[2])*w,3)
                     if w==1.:tapered+=1
+        classes=asphalt_band(classes,roads,terrain_materials(ter,n))
         raw=np.rint(np.clip(terrain_raw(fine,base_z,max_height),0,65535)).astype("<u2")
         changes={terrain_path:bytes([9])+struct.pack("<I",2*n)+raw.tobytes()+classes.tobytes()+ter[5+3*n*n:]}
         for k in paths:

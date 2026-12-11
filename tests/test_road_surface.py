@@ -1,7 +1,8 @@
+import struct
 import unittest
 import numpy as np
 from build import street_name
-from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight, open_end_weight, ramp_length, mouth_blend, mouth_pads, terrain_world, terrain_raw, crown, road_smoothing, node_heights, ROAD_SMOOTH_SIGMA_M, GROUND_TOL_M
+from road_surface import profile, double, sample, smooth, roughness, deck_ends, deck_ramp_start, DECK_CLEAR_M, mesh_end_weight, open_end_weight, ramp_length, mouth_blend, mouth_pads, terrain_world, terrain_raw, terrain_materials, crown, road_smoothing, node_heights, ROAD_SMOOTH_SIGMA_M, GROUND_TOL_M, ASPHALT_SHOULDER_M, is_carriageway, asphalt_band, fit
 
 
 def node_chords(nodes):
@@ -200,3 +201,86 @@ class RoadProfileTests(unittest.TestCase):
             self.assertIsNone(street_name(bad))
         for good in ("The W","The Hawthorns","High Street","Wotton-under-Edge Road"):
             self.assertEqual(street_name(good),good)
+
+
+class CarriagewaySurfaceTests(unittest.TestCase):
+    names = ['DefaultMaterial', 'Grass', 'Dirt', 'BeachSand', 'ROCK',
+             'asphalt', 'GRAVEL', 'Concrete', 'DirtGrass', 'Lawn']
+
+    @staticmethod
+    def lane(name="High_Street_1", y=-4000.):
+        return (name, [[-4060., y, 100., 5.5, 2, 0, 0, 1],
+                       [-4000., y, 100., 5.5, 2, 0, 0, 1],
+                       [-3940., y, 100., 5.5, 2, 0, 0, 1]], False)
+
+    @staticmethod
+    def hillside():
+        # The synthetic 64-cell field covers 256 m of world after double();
+        # a 40% fall across y is the hillside that tilted a narrow lane.
+        yy, _ = np.mgrid[0:64, 0:64]
+        return (100. + .4 * (yy * 4)).astype(np.float32)
+
+    @staticmethod
+    def across(field, x, y):
+        span = min(5.5 / 2 * .55, 2.)
+        left = float(sample(field, x, y + span, 2))
+        right = float(sample(field, x, y - span, 2))
+        return abs(left - right) / (2 * span) * 100
+
+    def test_a_carriageway_is_a_driving_lane_not_a_footway(self):
+        for name in ("High_Street_1", "The_Street_6", "Skaiteshil_2",
+                     "Knapp_Lane_3"):
+            self.assertTrue(is_carriageway(name))
+        for name in ("service_1", "road_7", "footway_1", "path_2",
+                     "cycleway_3", "bridleway_4"):
+            self.assertFalse(is_carriageway(name))
+
+    def test_a_hillside_carriageway_holds_a_flat_across_plane(self):
+        # The across-way solve diffused the hillside through the shoulder
+        # fade and tilted this lane 32% across; the reasserted plane must
+        # hold within the crown's own 2.5%.
+        fine = fit(self.hillside(), [self.lane()])
+        self.assertLess(self.across(fine, -3995., -4000.), 3.)
+
+    def test_a_hillside_footway_keeps_its_across_bank(self):
+        fine = fit(self.hillside(), [self.lane("footway_hill")])
+        self.assertGreater(self.across(fine, -3995., -4000.), 20.)
+
+    def test_the_asphalt_band_covers_the_lane_and_the_shoulder(self):
+        classes = np.full((128, 128), 1, np.uint8)
+        band = asphalt_band(classes, [self.lane()], self.names)
+        asphalt = self.names.index("asphalt")
+        i = int(round((-3995. + 4096) / 2))
+        # The 2 m grid has cells at the centreline, 2 m and 4 m across;
+        # the margin extends to half-width plus ASPHALT_SHOULDER_M = 4.25 m.
+        self.assertEqual(int(band[int(round((-4000. + 4096) / 2)), i]),
+                         asphalt)
+        self.assertEqual(int(band[int(round((-3998. + 4096) / 2)), i]),
+                         asphalt)
+        self.assertEqual(int(band[int(round((-3996. + 4096) / 2)), i]),
+                         asphalt)
+        self.assertEqual(int(band[int(round((-3994. + 4096) / 2)), i]), 1)
+        self.assertGreater(ASPHALT_SHOULDER_M, 1.)
+
+    def test_a_footway_gets_no_asphalt_band(self):
+        classes = np.full((128, 128), 1, np.uint8)
+        band = asphalt_band(classes, [self.lane("footway_hill")], self.names)
+        self.assertTrue(np.all(band == 1))
+
+    def test_the_asphalt_band_leaves_a_tunnel_hole_open(self):
+        classes = np.full((128, 128), 1, np.uint8)
+        classes[30, 30] = 255
+        road = ("High_Street_1", [[-4060., -4036., 100., 5.5, 2, 0, 0, 1],
+                                  [-4010., -4036., 100., 5.5, 2, 0, 0, 1]],
+                False)
+        band = asphalt_band(classes, [road], self.names)
+        self.assertEqual(int(band[30, 30]), 255)
+
+    def test_terrain_materials_reads_the_layer_names(self):
+        # Layout: version byte, width, heightmap, layer map, then a count
+        # and length-prefixed names.
+        n = 4
+        tail = struct.pack("<I", 2) + bytes([5]) + b"Grass" + bytes([7]) + b"asphalt"
+        terrain = (bytes([9]) + struct.pack("<I", n) + np.zeros(n * n, "<u2").tobytes()
+                   + np.zeros(n * n, np.uint8).tobytes() + tail)
+        self.assertEqual(terrain_materials(terrain, n), ["Grass", "asphalt"])

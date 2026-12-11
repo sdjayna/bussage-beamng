@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 from zipfile import ZipFile
 import numpy as np
-from road_surface import DECK_CLEAR_M, GROUND_TOL_M, lines, mouth_blend, path_samples, sample, terrain_world
+from road_surface import DECK_CLEAR_M, GROUND_TOL_M, is_carriageway, lines, mouth_blend, path_samples, sample, terrain_materials, terrain_world
 
 ORIGIN = 4096
 # Regression gates, set just beyond the 9 Dec 2026 measured surface. A mouth
@@ -26,6 +26,9 @@ GATES = {
     "bump_angle_p99_deg": 2.0,
     "bump_chord_p95_mm": 15.0,
     "bump_chord_p99_mm": 50.0,
+    "carriageway_crossfall_p95_pct": 4.0,
+    "carriageway_crossfall_p99_pct": 8.0,
+    "asphalt_cover_pct": 98.0,
 }
 
 
@@ -60,6 +63,13 @@ def level(archive):
     return root, n, field, roads
 
 
+def terrain_layers(archive, root, n):
+    """The terrain layer map and its material names from the shipped ZIP."""
+    terrain = archive.read(root + "art/terrains/terrain.ter")
+    classes = np.frombuffer(terrain, np.uint8, n * n, 5 + 2 * n * n).reshape(n, n)
+    return classes, terrain_materials(terrain, n)
+
+
 def deck_mouths(roads):
     """Outer ends of deck chains with their names, matching road_surface."""
     sections = [(name, nodes) for name, nodes, deck in roads
@@ -87,6 +97,15 @@ def percentiles(values):
     return [round(float(v), 2) for v in np.percentile(values, [50, 95, 99, 100])]
 
 
+def mouth_zones(field, roads):
+    """Deck-mouth pads as centre, radius; pads ramp the ground by design."""
+    zones = []
+    for _, end, _ in deck_mouths(roads):
+        delta = float(sample(field, end[0], end[1], 2)) - end[2]
+        zones.append((end[0], end[1], mouth_blend(-(delta + DECK_CLEAR_M))))
+    return zones
+
+
 def node_bumps(field, roads):
     """Measure the exported node spline the car drives on.
 
@@ -98,10 +117,7 @@ def node_bumps(field, roads):
     approaches), and nodes inside a deck-mouth pad, where the pad ramps the
     ground to the designed clearance by design.
     """
-    zones = []
-    for _, end, _ in deck_mouths(roads):
-        delta = float(sample(field, end[0], end[1], 2)) - end[2]
-        zones.append((end[0], end[1], mouth_blend(-(delta + DECK_CLEAR_M))))
+    zones = mouth_zones(field, roads)
     angles = []
     chords = []
     elevated = 0
@@ -151,7 +167,75 @@ def sample_spans(nodes, step=2):
     return x[index], y[index], dx[index], dy[index], width[index]
 
 
-def measure(field, roads):
+def carriageway_crossfall(field, roads):
+    """Left-right bank on ordinary carriageways away from deck mouths.
+
+    The across-way solve diffused a hillside through the shoulder fade and
+    tilted narrow lanes up to 44% across, spending tyre grip before the car
+    can turn. This metric gates the reasserted carriageway plane.
+    """
+    zones = mouth_zones(field, roads)
+    values = []
+    for name, nodes, deck in roads:
+        if deck or not is_carriageway(name):
+            continue
+        spans = sample_spans(nodes)
+        if spans is None:
+            continue
+        x, y, dx, dy, width = spans
+        near = np.zeros(len(x), dtype=bool)
+        for ex, ey, radius in zones:
+            near |= np.hypot(x - ex, y - ey) <= radius
+        span = np.minimum(np.clip(width / 2, 1.3, 10.) * .55, 2.)
+        left = sample(field, x - dy * span, y + dx * span, 2)
+        right = sample(field, x + dy * span, y - dx * span, 2)
+        cross = np.abs((left - right) / (2 * span)) * 100
+        values.extend(cross[~near].tolist())
+    return {"samples": len(values), "percent": percentiles(values)}
+
+
+def ground_cover(classes, names, roads):
+    """Asphalt ground-model share of the outer tyre line.
+
+    A DecalRoad is a decal; BeamNG reads grip from the terrain material's
+    groundmodel beneath it. Sample the line the outer tyre takes in a bend
+    (1.5 m from the centre) and a shoulder margin (2 m), skipping tunnel
+    holes.
+    """
+    asphalt = {index for index, name in enumerate(names)
+               if name in ("asphalt", "Concrete")}
+    if not asphalt:
+        return {"samples": 0, "asphalt_pct_at_1_5_m": 0.,
+                "asphalt_pct_at_2_m": 0., "materials": names}
+    n = len(classes)
+    hits = {1.5: 0, 2.0: 0}
+    total = {1.5: 0, 2.0: 0}
+    for name, nodes, deck in roads:
+        if deck or not is_carriageway(name):
+            continue
+        spans = sample_spans(nodes)
+        if spans is None:
+            continue
+        x, y, dx, dy, width = spans
+        for offset in (1.5, 2.0):
+            for side in (-1, 1):
+                i = np.clip((x + side * dy * offset + 4096) / 2, 0, n - 1).astype(int)
+                j = np.clip((y - side * dx * offset + 4096) / 2, 0, n - 1).astype(int)
+                layer = classes[j, i]
+                keep = layer != 255
+                total[offset] += int(keep.sum())
+                hits[offset] += int(np.isin(layer[keep], list(asphalt)).sum())
+
+    def share(offset):
+        return round(100. * hits[offset] / max(1, total[offset]), 1)
+
+    return {"samples": total[1.5],
+            "asphalt_pct_at_1_5_m": share(1.5),
+            "asphalt_pct_at_2_m": share(2.0),
+            "materials": names}
+
+
+def measure(field, roads, classes=None, names=None):
     mouths = deck_mouths(roads)
     mouth_deltas = []
     above = []
@@ -258,6 +342,8 @@ def measure(field, roads):
             "status": "crowned" if percentiles(crowns)[1] >= 2.0 else "flat",
         },
         "bumps": node_bumps(field, roads),
+        "carriageway": carriageway_crossfall(field, roads),
+        "ground_cover": ground_cover(classes, names, roads) if classes is not None else {},
     }
 
 
@@ -305,16 +391,32 @@ def gate(report):
     if chord and chord[2] > GATES["bump_chord_p99_mm"]:
         failures.append(f"node chord p99 {chord[2]:.1f} mm above "
                         f"{GATES['bump_chord_p99_mm']:.1f}")
+    carriage = report.get("carriageway", {}).get("percent", [])
+    if carriage and carriage[1] > GATES["carriageway_crossfall_p95_pct"]:
+        failures.append(f"carriageway crossfall p95 {carriage[1]:.1f}% above "
+                        f"{GATES['carriageway_crossfall_p95_pct']:.1f}%")
+    if carriage and carriage[2] > GATES["carriageway_crossfall_p99_pct"]:
+        failures.append(f"carriageway crossfall p99 {carriage[2]:.1f}% above "
+                        f"{GATES['carriageway_crossfall_p99_pct']:.1f}%")
+    cover = report.get("ground_cover", {})
+    if cover.get("samples"):
+        for offset in ("1_5", "2"):
+            value = cover[f"asphalt_pct_at_{offset}_m"]
+            if value < GATES["asphalt_cover_pct"]:
+                failures.append(f"asphalt ground model {value:.1f}% at "
+                                f"{offset.replace('_', '.')} m below "
+                                f"{GATES['asphalt_cover_pct']:.0f}%")
     return failures
 
 
 def audit(source):
     with ZipFile(source) as archive:
         root, n, field, roads = level(archive)
+        classes, names = terrain_layers(archive, root, n)
         report = {"level": root.strip("/"), "terrain_samples": n,
                   "roads": len(roads),
                   "deck_sections": sum(deck for _, _, deck in roads)}
-        report.update(measure(field, roads))
+        report.update(measure(field, roads, classes, names))
         return report
 
 
